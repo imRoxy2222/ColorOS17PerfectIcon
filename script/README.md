@@ -107,6 +107,23 @@ python3 script/生成图标去重清单.py
 - 100 个图标用完整版在 CPU 上大约需要几分钟；下载失败或不需要 AI 分割时，
   加 `--no-saliency` 即可回退到纯启发式，批量不会中断。
 
+### 用 GPU 加速（可选）
+
+`uv sync` 默认装的是 CPU 版 `onnxruntime`，所以 GPU 不参与计算。U²-Net 输入只有
+320×320，CPU 单张约 20ms，换 GPU 提升有限；如果仍想启用：
+
+```bash
+cd script/iconforge
+uv pip uninstall onnxruntime
+uv pip install onnxruntime-gpu
+uv run python -c "import onnxruntime as o; print(o.get_available_providers())"
+```
+
+输出里出现 `CUDAExecutionProvider` 就表示可用；代码会自动优先使用它，
+初始化失败时自动回退 CPU。WSL 下 Windows 驱动只提供 `libcuda`，还需要在 Linux
+侧安装与 `onnxruntime-gpu` 版本匹配的 CUDA / cuDNN 运行库（通常可用 pip 的
+`nvidia-cudnn-cu12` 等补齐）。注意再次运行 `uv sync` 会按 `uv.lock` 装回 CPU 版。
+
 ### 常用参数
 
 | 参数 | 作用 |

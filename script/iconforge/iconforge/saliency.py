@@ -125,6 +125,14 @@ def _download_model(target: Path, verbose: bool = False) -> bool:
     return False
 
 
+def _preferred_providers(ort) -> list[str]:
+    """有 GPU/加速 provider 时优先使用，最后兜底 CPU。"""
+    available = set(ort.get_available_providers())
+    order = ("CUDAExecutionProvider", "ROCMExecutionProvider",
+             "CoreMLExecutionProvider", "DmlExecutionProvider")
+    return [name for name in order if name in available] + ["CPUExecutionProvider"]
+
+
 class SaliencyEngine:
     """惰性加载的 U²-Net 推理器。线程内共享 session。"""
 
@@ -166,14 +174,19 @@ class SaliencyEngine:
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = max(1, min(4, os.cpu_count() or 1))
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-            try:
-                self._session = ort.InferenceSession(
-                    str(self.model_path), sess_options=opts, providers=["CPUExecutionProvider"]
-                )
-            except Exception as e:  # noqa: BLE001
+            last_error = None
+            for providers in (_preferred_providers(ort), ["CPUExecutionProvider"]):
+                try:
+                    self._session = ort.InferenceSession(
+                        str(self.model_path), sess_options=opts, providers=providers
+                    )
+                    break
+                except Exception as e:  # noqa: BLE001
+                    last_error = e
+            if self._session is None:
                 self._failed = True
                 if self.verbose:
-                    print(f"[U²-Net] 加载失败：{e}")
+                    print(f"[U²-Net] 加载失败：{last_error}")
                 return None
             self._input_name = self._session.get_inputs()[0].name
             self._output_name = self._session.get_outputs()[0].name
@@ -185,8 +198,9 @@ class SaliencyEngine:
                 if isinstance(shape[3], int) and shape[3] > 0:
                     self._input_w = int(shape[3])
             if self.verbose:
+                used = ", ".join(self._session.get_providers())
                 print(f"[U²-Net] 已启用 {self.model_path.name} "
-                      f"({self._input_w}x{self._input_h})")
+                      f"({self._input_w}x{self._input_h}) [{used}]")
             return self._session
 
     def predict(self, rgb: np.ndarray, target_size: int) -> np.ndarray | None:
