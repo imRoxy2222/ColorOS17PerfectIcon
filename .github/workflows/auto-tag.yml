@@ -28,7 +28,7 @@ jobs:
       FORCE: ${{ inputs.force }}
     steps:
       - name: 检出默认分支完整历史
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
