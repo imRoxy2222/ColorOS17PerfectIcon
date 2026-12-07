@@ -514,10 +514,10 @@ def _download_icon_logged(app_dir: str, icon_url: str, name: str) -> None:
         print(f"  图标下载失败: {name} ({error})")
 
 
-def main() -> int:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="爬取 AppMarket 榜单数据（当前支持 OPPO 软件榜）")
     parser.add_argument("-o", "--output", default="/tmp", help="输出根目录，默认 /tmp")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     print("AppMarket 榜单爬取")
     source_index = ask_choice("请选择榜单来源:", list(SOURCES))

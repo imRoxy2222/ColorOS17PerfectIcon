@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iconforge"
+version = "0.1.0"
+description = "ColorOS 图标工坊离线版：从 icon.png 生成 ART+ / 暗色分层素材"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.23",
+    "pillow>=9.0",
+    "onnxruntime>=1.17",
+]
+
+[project.scripts]
+coloros-icon = "iconforge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["iconforge*"]
+
+[tool.setuptools.package-data]
+iconforge = ["assets/*.onnx"]
