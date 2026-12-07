@@ -162,48 +162,130 @@ _sync_sha256() {
   toybox sha256sum "$1" 2>/dev/null | cut -d' ' -f1
 }
 
-# 下载文件并按 sha256 校验；$3 为空时跳过校验
+# 读取远端文件大小，用于进度显示；取不到时返回空
+_sync_content_length() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -sIL --connect-timeout 10 "$1" 2>/dev/null \
+      | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tr -d '\r' | tail -n 1
+  fi
+}
+
+# 输出下载进度：总大小已知时显示进度条，否则每 10 MB 提示一次
+_sync_dl_progress() {
+  [ -f "$_dl_part" ] || return 0
+  _dp_now=$(wc -c < "$_dl_part" 2>/dev/null | tr -d ' ')
+  [ -n "$_dp_now" ] || return 0
+  _dp_mb=$((_dp_now / 1048576))
+
+  if [ "${_dl_total:-0}" -gt 0 ]; then
+    _dp_pct=$((_dp_now * 100 / _dl_total))
+    [ "$_dp_pct" -gt 100 ] && _dp_pct=100
+    [ "$_dp_pct" -lt $((_dl_last_pct + 10)) ] && return 0
+    _dl_last_pct=$_dp_pct
+
+    _dp_bar=
+    _dp_i=0
+    while [ "$_dp_i" -lt 10 ]; do
+      if [ "$_dp_i" -lt $((_dp_pct / 10)) ]; then
+        _dp_bar="${_dp_bar}#"
+      else
+        _dp_bar="${_dp_bar}-"
+      fi
+      _dp_i=$((_dp_i + 1))
+    done
+    _sync_msg "- 下载中 [$_dp_bar] ${_dp_pct}%（${_dp_mb} MB / $((_dl_total / 1048576)) MB）"
+    return 0
+  fi
+
+  [ "$_dp_mb" -lt $((_dl_last_mb + 10)) ] && return 0
+  _dl_last_mb=$_dp_mb
+  _sync_msg "- 已下载 ${_dp_mb} MB"
+}
+
+# 下载一次（后台下载并轮询进度），成功返回 0
+_sync_dl_once() {
+  _do_url=$1
+  _do_dst=$2
+  _do_status="$_do_dst.status"
+  rm -f "$_do_dst" "$_do_status"
+  _dl_last_pct=-10
+  _dl_last_mb=-10
+
+  (
+    _do_rc=1
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL -sS --connect-timeout 15 -o "$_do_dst" "$_do_url" && _do_rc=0
+    fi
+    if [ "$_do_rc" -ne 0 ] && command -v wget >/dev/null 2>&1; then
+      rm -f "$_do_dst"
+      wget -q -O "$_do_dst" "$_do_url" && _do_rc=0
+    fi
+    if [ "$_do_rc" -ne 0 ]; then
+      _do_bb=
+      for _do_cand in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
+        [ -x "$_do_cand" ] && { _do_bb=$_do_cand; break; }
+      done
+      if [ -n "$_do_bb" ]; then
+        rm -f "$_do_dst"
+        "$_do_bb" wget -q -O "$_do_dst" "$_do_url" && _do_rc=0
+      elif command -v toybox >/dev/null 2>&1; then
+        rm -f "$_do_dst"
+        toybox wget -q -O "$_do_dst" "$_do_url" && _do_rc=0
+      fi
+    fi
+    echo "$_do_rc" > "$_do_status"
+  ) &
+  _do_pid=$!
+
+  while [ ! -f "$_do_status" ]; do
+    sleep 2
+    _sync_dl_progress
+  done
+  wait "$_do_pid" 2>/dev/null
+  _do_code=$(cat "$_do_status" 2>/dev/null)
+  rm -f "$_do_status"
+  _sync_dl_progress
+
+  [ "$_do_code" = 0 ] && [ -s "$_do_dst" ]
+}
+
+# 下载文件并按 sha256 校验；$3 为空时跳过校验。
+# 首次失败后最多重试 5 次，间隔按指数退避：2、4、8、16、32 秒。
 download_file() {
   _dl_url=$1
   _dl_dst=$2
   _dl_sum=${3:-}
   _dl_part="$_dl_dst.part"
-  rm -f "$_dl_part"
 
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --connect-timeout 15 -o "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
-  fi
-  if [ ! -s "$_dl_part" ] && command -v wget >/dev/null 2>&1; then
-    rm -f "$_dl_part"
-    wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
-  fi
-  if [ ! -s "$_dl_part" ]; then
-    for _dl_bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
-      [ -x "$_dl_bb" ] || continue
-      rm -f "$_dl_part"
-      "$_dl_bb" wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ] && break
-    done
-  fi
-  if [ ! -s "$_dl_part" ] && command -v toybox >/dev/null 2>&1; then
-    rm -f "$_dl_part"
-    toybox wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
-  fi
+  _dl_total=$(_sync_content_length "$_dl_url")
+  case "$_dl_total" in
+    ''|*[!0-9]*) _dl_total=0 ;;
+  esac
 
-  if [ ! -s "$_dl_part" ]; then
+  _dl_retry=0
+  while :; do
     rm -f "$_dl_part"
-    return 1
-  fi
-
-  if [ -n "$_dl_sum" ]; then
-    _dl_actual=$(_sync_sha256 "$_dl_part")
-    if [ "$_dl_actual" != "$_dl_sum" ]; then
+    if _sync_dl_once "$_dl_url" "$_dl_part"; then
+      if [ -z "$_dl_sum" ] || [ "$(_sync_sha256 "$_dl_part")" = "$_dl_sum" ]; then
+        mv -f "$_dl_part" "$_dl_dst"
+        _dl_size=$(wc -c < "$_dl_dst" 2>/dev/null | tr -d ' ')
+        _sync_msg "- 图标素材下载完成（$(( ${_dl_size:-0} / 1048576 )) MB）"
+        return 0
+      fi
       _sync_msg "! 图标素材校验失败（sha256 不匹配）"
+    else
+      _sync_msg "! 图标素材下载失败"
+    fi
+
+    if [ "$_dl_retry" -ge 5 ]; then
       rm -f "$_dl_part"
       return 1
     fi
-  fi
-
-  mv -f "$_dl_part" "$_dl_dst"
+    _dl_retry=$((_dl_retry + 1))
+    _dl_sleep=$((1 << _dl_retry))
+    _sync_msg "- ${_dl_sleep} 秒后重试（第 ${_dl_retry}/5 次重试）"
+    sleep "$_dl_sleep"
+  done
 }
 
 # 解析包名列表：优先使用调用方缓存的列表文件；否则自己取（incremental 重试等待 pm 就绪）
