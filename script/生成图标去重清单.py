@@ -35,6 +35,14 @@ NIGHT_PAIRS = {
     "rec_night_2x2.png": "recfg_2x2.png",
 }
 
+# 目录锚点优先级：底板 > 前景 > 暗色前景 > 其他
+ANCHOR_ORDER = {"recbg.png": 0, "recfg.png": 1, "rec_night.png": 2}
+
+
+def anchor_key(path):
+    """目录锚点选择：优先保留底板，其次按体积、文件名取最小。"""
+    return (ANCHOR_ORDER.get(path.name, 3), path.stat().st_size, path.name)
+
 
 def load_lines(path):
     """读取按行存储的清单，返回集合。"""
@@ -110,6 +118,29 @@ def main() -> None:
         for digest, paths in groups.items()
         if len(paths) > 1 or digest in blobs
     }
+
+    # 目录锚点：一个目录的文件如果会被全部收敛掉，至少保留一个真实文件。
+    # git 不跟踪空目录，目录一旦消失，安装端的 fill_dedupe_icons 只在已存在的
+    # 目录里补文件，这个应用的图标就再也回不来了。
+    by_dir = defaultdict(list)
+    for path in all_pngs:
+        if path not in night_now:
+            by_dir[path.parent].append(path)
+    removable = {p for paths in dups.values() for p in paths}
+    anchors = set()
+    for paths in by_dir.values():
+        if paths and all(p in removable for p in paths):
+            anchors.add(min(paths, key=anchor_key))
+
+    for digest, paths in list(dups.items()):
+        kept = [p for p in paths if p not in anchors]
+        if len(kept) > 1 or (len(kept) == 1 and digest in blobs):
+            dups[digest] = kept
+        else:
+            del dups[digest]
+    for path in anchors:
+        entries.pop(path.relative_to(ICON_ROOT).as_posix(), None)
+
     removed = 0
     removed_bytes = 0
     blob_bytes = 0
@@ -144,6 +175,7 @@ def main() -> None:
     print("night_fill  : 本次 %d 个（%.2f MiB），清单 %d -> %d"
           % (len(night_now), night_bytes / 1048576, before_night, len(night)))
     print("重复组      : %d" % len(dups))
+    print("目录锚点    : %d 个（避免目录被整个清空）" % len(anchors))
     print("删除文件    : %d（%.2f MiB）" % (removed, removed_bytes / 1048576))
     print("新增 blob   : %.2f MiB" % (blob_bytes / 1048576))
     print("净回收      : %.2f MiB"
