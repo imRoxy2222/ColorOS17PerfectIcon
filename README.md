@@ -34,6 +34,7 @@
 ```text
 ColorOS17PerfectIcon/
 ├── module.prop                 # 模块信息
+├── module.yaml                 # KernelSU Modules 展示元数据
 ├── customize.sh                # 安装：解压已安装应用图标 → 还原共享素材 → 同步 → 清理已删除适配
 ├── post-fs-data.sh             # 开机早期：绑定主题目录，按需注入静态 RRO
 ├── service.sh                  # 开机：增量同步新安装的应用，并清理 removed.list
@@ -48,7 +49,7 @@ ColorOS17PerfectIcon/
 │   ├── targets.txt             # RRO 名 → 目标包名
 │   └── *.apk.bin
 ├── script/                     # Python 脚本
-│   ├── 打包成magisk模块.py      # 打包模块 zip（内部把 hdpi 压成 icons.zip）
+│   ├── 打包成magisk模块.py      # 打包模块 zip（图标归档可外置为安装时下载）
 │   ├── 生成图标去重清单.py      # 收敛重复 PNG，维护 dedupe.list / night_fill.list
 │   ├── 删除图标适配.py          # 删除某个应用的适配并登记到 removed.list
 │   ├── 检查图标适配.py          # 检查素材目录是否已登记到各 XML
@@ -72,7 +73,11 @@ ColorOS17PerfectIcon/
 
 从 [Releases](../../releases) 下载 `ColorOS17PerfectIcon_<提交数>_apps<应用数>.zip`，
 在 Magisk / KernelSU 里刷入后重启。首次安装约 1-5 分钟，安装脚本只把**手机上已安装应用**
-的图标复制到 `/data/oplus/uxicons/`，开机时会再增量同步一次。当前模块 zip 约 170 MB。
+的图标复制到 `/data/oplus/uxicons/`，开机时会再增量同步一次。
+
+> 为满足 KernelSU Modules 的 100 MiB 限制，模块 zip 约 40 MB，图标素材（约 136 MB）
+> 在**安装时**从同版本 Release 的 `ColorOSPerfectIcon-icons.bin` 下载并校验 sha256，
+> 所以安装过程需要联网。本模块也已上架 KernelSU Modules 仓库，可直接在 KernelSU 管理器中安装。
 
 - 覆盖安装即可升级，无需先卸载；`removed.list` 中的旧适配会在安装/开机时清理。
 - `uxicons.zip` 是卸载备份，不要删除；卸载模块时会用它重置 `/data/oplus/uxicons`。
@@ -107,8 +112,10 @@ cd code
 模块：
 
 ```bash
-python3 script/打包成magisk模块.py              # 输出 dist/ColorOSPerfectIcon-<commit数>.zip
+python3 script/打包成magisk模块.py              # 输出 dist/ColorOSPerfectIcon-<commit数>.zip（内置图标）
 python3 script/打包成magisk模块.py -o out.zip   # 指定输出
+python3 script/打包成magisk模块.py --split --payload icons.bin --tag <tag> -o out.zip
+                                                # 图标外置，安装时下载（CI 发布用）
 python3 script/推送到手机.py                    # 打包并 adb 推送到手机 Download
 ```
 

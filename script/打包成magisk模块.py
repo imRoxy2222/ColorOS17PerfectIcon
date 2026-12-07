@@ -10,12 +10,17 @@ Magisk 模块 zip。
     python3 script/打包成magisk模块.py -o out.zip  # 指定输出路径
     python3 script/打包成magisk模块.py -q          # 静默模式
 
+    # KernelSU Modules 要求 release 里的模块 zip 不超过 100 MiB：
+    # --split 把图标归档放到模块 zip 外（安装时下载），模块 zip 只保留脚本与清单。
+    python3 script/打包成magisk模块.py --split --payload icons.bin --tag 9 -o out.zip
+
 Windows 上如果 python 不在 PATH，可尝试 `py script/打包成magisk模块.py`。
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -32,6 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ICON_ROOT = ROOT / "my_product" / "media" / "theme" / "uxicons" / "hdpi"
 ICON_ARCHIVE_NAME = "icons.zip"
 
+# 图标归档外置时，安装脚本从这里下载；tag 为空则使用 latest
+RELEASE_BASE = "https://github.com/imRoxy2222/ColorOS17PerfectIcon/releases"
+
 # 整个目录跳过（按目录名，任意层级匹配）
 EXCLUDE_DIRS = {
     ".git", ".idea", ".vscode", ".trae", "__pycache__",
@@ -41,7 +49,7 @@ EXCLUDE_DIRS = {
 # 指定文件名跳过
 EXCLUDE_FILES = {
     ".gitignore", ".DS_Store", "Thumbs.db", "desktop.ini", "打包成magisk模块.py", "README.md",
-    "update.json",
+    "module.yaml", "update.json",
 }
 
 # 按扩展名跳过；uxicons.zip 例外（uninstall.sh 需要它）
@@ -106,6 +114,24 @@ def apply_commit_version(data: bytes, count: int) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
+def sha256_file(path: Path) -> str:
+    """计算文件 sha256，避免把大文件一次性读进内存。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_payload_conf(asset_name: str, digest: str, tag: str | None) -> bytes:
+    """生成安装脚本读取的图标下载地址与校验值。"""
+    if tag:
+        url = f"{RELEASE_BASE}/download/{tag}/{asset_name}"
+    else:
+        url = f"{RELEASE_BASE}/latest/download/{asset_name}"
+    return f"ICONS_URL={url}\nICONS_SHA256={digest}\n".encode("utf-8")
+
+
 def iter_files(exclude_paths: set[Path]):
     """按稳定顺序遍历需要打包的文件。"""
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -165,7 +191,13 @@ def clean_dist(output: Path) -> int:
     return removed
 
 
-def build(output: Path, quiet: bool = False) -> Path:
+def build(
+    output: Path,
+    quiet: bool = False,
+    split: bool = False,
+    payload: Path | None = None,
+    tag: str | None = None,
+) -> Path:
     missing = [f for f in REQUIRED_FILES if not (ROOT / f).is_file()]
     if missing:
         raise SystemExit("缺少必要文件：" + ", ".join(missing))
@@ -177,14 +209,22 @@ def build(output: Path, quiet: bool = False) -> Path:
 
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+
+    if payload is None:
+        built_version = commit_count if commit_count is not None else version
+        payload = output.parent / f"{module_id}-{built_version}-icons.bin"
+    else:
+        payload = payload.resolve()
+
     removed = clean_dist(output)
     if output.exists():
         output.unlink()
-    exclude_paths = {output, ROOT / Path(__file__).name}
+    exclude_paths = {output, ROOT / Path(__file__).name, payload}
 
     files = list(iter_files(exclude_paths))
     icon_files = collect_icon_files()
     total_size = 0
+    icon_archive_size = 0
 
     with tempfile.TemporaryDirectory(dir=output.parent) as tmpdir:
         icon_archive = Path(tmpdir) / ICON_ARCHIVE_NAME
@@ -209,22 +249,41 @@ def build(output: Path, quiet: bool = False) -> Path:
                 if not quiet:
                     print(f"  + {arcname}")
 
-            if icon_files:
+            if icon_files and split:
+                # 模块 zip 不内嵌图标，只写入下载地址与校验值
+                conf = build_payload_conf(payload.name, sha256_file(icon_archive), tag)
+                info = zipfile.ZipInfo("payload.conf")
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.date_time = time.localtime()[:6]
+                info.external_attr = (0o100000 | 0o644) << 16
+                zf.writestr(info, conf, compresslevel=9)
+                total_size += len(conf)
+                if not quiet:
+                    print("  + payload.conf（图标下载地址）")
+            elif icon_files:
                 # 内部归档已是不压缩数据，外层也用 STORE，避免白耗 CPU 和解压时间
                 zf.write(icon_archive, arcname=ICON_ARCHIVE_NAME, compress_type=zipfile.ZIP_STORED)
                 total_size += icon_archive_size
                 if not quiet:
                     print(f"  + {ICON_ARCHIVE_NAME}（{len(icon_files)} 个图标文件）")
 
+        if icon_files and split:
+            payload.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(icon_archive, payload)
+
     if not quiet:
         excluded = sorted(EXCLUDE_DIRS & {p.name for p in ROOT.iterdir() if p.is_dir()})
         print()
         print(f"系统      : {sys.platform}")
         print(f"模块      : {module_id} {commit_count if commit_count is not None else version}")
-        print(f"文件数量  : {len(files)}（另有 {len(icon_files)} 个图标打进 {ICON_ARCHIVE_NAME}）")
+        print(f"文件数量  : {len(files)}（另有 {len(icon_files)} 个图标）")
         print(f"原始大小  : {total_size / 1024 / 1024:.2f} MiB")
         print(f"压缩后    : {output.stat().st_size / 1024 / 1024:.2f} MiB")
         print(f"输出      : {output}")
+        if split and icon_files:
+            print(f"图标归档  : {payload}（{icon_archive_size / 1024 / 1024:.2f} MiB，安装时下载）")
+        elif icon_files:
+            print(f"图标归档  : {ICON_ARCHIVE_NAME}（内置）")
         if removed:
             print(f"已清理 dist: {removed} 项旧产物")
         if excluded:
@@ -244,6 +303,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="打包 ColorOS 完美图标 Magisk 模块")
     parser.add_argument("-o", "--output", help="输出 zip 路径（默认 dist/<id>-<commit数>.zip）")
     parser.add_argument("-q", "--quiet", action="store_true", help="不打印文件清单")
+    parser.add_argument(
+        "--split",
+        action="store_true",
+        help="图标归档放到模块 zip 外，安装时按 payload.conf 下载（用于 KernelSU Modules 100 MiB 限制）",
+    )
+    parser.add_argument("--payload", help="--split 时图标归档的输出路径（默认与模块 zip 同目录）")
+    parser.add_argument("--tag", help="Release tag，用于拼出图标下载地址；缺省使用 releases/latest")
     args = parser.parse_args()
 
     if args.output:
@@ -255,7 +321,8 @@ def main() -> None:
         name = f"{props.get('id', 'module')}-{version}.zip"
         output = ROOT / "dist" / name
 
-    build(output, quiet=args.quiet)
+    payload = Path(args.payload) if args.payload else None
+    build(output, quiet=args.quiet, split=args.split, payload=payload, tag=args.tag)
 
 
 if __name__ == "__main__":

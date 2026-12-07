@@ -148,6 +148,64 @@ _sync_unzip() {
   return 1
 }
 
+# 计算 sha256，安装环境里可能只有 busybox/toybox
+_sync_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+    return 0
+  fi
+  for _sh_bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
+    [ -x "$_sh_bb" ] || continue
+    "$_sh_bb" sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+    return 0
+  done
+  toybox sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+}
+
+# 下载文件并按 sha256 校验；$3 为空时跳过校验
+download_file() {
+  _dl_url=$1
+  _dl_dst=$2
+  _dl_sum=${3:-}
+  _dl_part="$_dl_dst.part"
+  rm -f "$_dl_part"
+
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 --connect-timeout 15 -o "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
+  fi
+  if [ ! -s "$_dl_part" ] && command -v wget >/dev/null 2>&1; then
+    rm -f "$_dl_part"
+    wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
+  fi
+  if [ ! -s "$_dl_part" ]; then
+    for _dl_bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
+      [ -x "$_dl_bb" ] || continue
+      rm -f "$_dl_part"
+      "$_dl_bb" wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ] && break
+    done
+  fi
+  if [ ! -s "$_dl_part" ] && command -v toybox >/dev/null 2>&1; then
+    rm -f "$_dl_part"
+    toybox wget -O "$_dl_part" "$_dl_url" && [ -s "$_dl_part" ]
+  fi
+
+  if [ ! -s "$_dl_part" ]; then
+    rm -f "$_dl_part"
+    return 1
+  fi
+
+  if [ -n "$_dl_sum" ]; then
+    _dl_actual=$(_sync_sha256 "$_dl_part")
+    if [ "$_dl_actual" != "$_dl_sum" ]; then
+      _sync_msg "! 图标素材校验失败（sha256 不匹配）"
+      rm -f "$_dl_part"
+      return 1
+    fi
+  fi
+
+  mv -f "$_dl_part" "$_dl_dst"
+}
+
 # 解析包名列表：优先使用调用方缓存的列表文件；否则自己取（incremental 重试等待 pm 就绪）
 # 结果：_pkgfile 为列表文件，_own_pkgfile=1 表示需要调用方负责清理
 _sync_resolve_pkgs() {

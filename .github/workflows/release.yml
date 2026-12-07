@@ -132,8 +132,14 @@ jobs:
         run: |
           CODE=$(git rev-list --count HEAD)
           OUT="ColorOS17PerfectIcon_${CODE}_apps${{ steps.adapted.outputs.count }}.zip"
-          python3 script/打包成magisk模块.py -q -o "$OUT"
+          PAYLOAD="ColorOSPerfectIcon-icons.bin"
+          ARGS=(--split --payload "$PAYLOAD" -o "$OUT")
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            ARGS+=(--tag "$GITHUB_REF_NAME")
+          fi
+          python3 script/打包成magisk模块.py -q "${ARGS[@]}"
           echo "name=$OUT" >> "$GITHUB_OUTPUT"
+          echo "payload=$PAYLOAD" >> "$GITHUB_OUTPUT"
 
       - name: 生成 update.json
         run: |
@@ -163,6 +169,7 @@ jobs:
           path: |
             ${{ steps.apk.outputs.name }}
             ${{ steps.module.outputs.name }}
+            ${{ steps.module.outputs.payload }}
             update.json
 
       - name: 生成 Release 说明
@@ -233,5 +240,6 @@ jobs:
           files: |
             ${{ steps.apk.outputs.name }}
             ${{ steps.module.outputs.name }}
+            ${{ steps.module.outputs.payload }}
             update.json
             release_notes.md

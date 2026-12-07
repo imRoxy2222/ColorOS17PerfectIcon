@@ -1,0 +1,13 @@
+schemaVersion: 1
+id: ColorOSPerfectIcon
+name: ColorOS17完美图标
+summary: 为 ColorOS 补充第三方应用图标，按需同步到系统 uxicons
+description: README.md
+license: MIT
+homepage: https://github.com/imRoxy2222/ColorOS17PerfectIcon
+support: https://github.com/imRoxy2222/ColorOS17PerfectIcon/issues
+tags: [icons, theme, coloros]
+compatibility:
+  androidMinApi: 33
+release:
+  assetPattern: "ColorOS17PerfectIcon_*_apps*.zip"

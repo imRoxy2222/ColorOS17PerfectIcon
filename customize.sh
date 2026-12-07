@@ -20,6 +20,14 @@ TARGET_ICONS="/data/oplus/uxicons"
 PKG_LIST="$MODPATH/.pkg-list"
 _sync_packages > "$PKG_LIST"
 
+# 精简模块 zip（KernelSU Modules 100 MiB 限制）不含图标归档，安装时从 Release 下载并校验
+if [ ! -f "$ICON_ARCHIVE" ] && [ -f "$MODPATH/payload.conf" ]; then
+  . "$MODPATH/payload.conf"
+  ui_print "- 正在下载图标素材（约 140 MB），请保持网络连接"
+  download_file "$ICONS_URL" "$ICON_ARCHIVE" "$ICONS_SHA256" \
+    || abort "! 图标素材下载失败，请检查网络后重新刷入"
+fi
+
 ui_print "- 安装耗时约1-5分钟,请耐心等待"
 
 if [ -f "$ICON_ARCHIVE" ]; then
