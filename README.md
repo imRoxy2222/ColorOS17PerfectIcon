@@ -123,6 +123,10 @@ python3 script/检查图标适配.py --assets --pkg <包名关键词>
 Release 产物名与本地打包不同，统一为 `ColorOS17PerfectIcon_<提交数>_apps<应用数>.zip`，
 由 [发布流程](doc/发布流程.md) 中的 GitHub Actions 生成。
 
+## 致谢
+
+- [AppMarket](https://gitlab.com/FengGuan/AppMarket)：`script/自动爬取排行榜应用图标.py` 的榜单接口与签名协议参考该项目实现。
+
 ## 许可证
 
 [MIT](LICENSE)
