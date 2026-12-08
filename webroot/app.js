@@ -225,6 +225,17 @@
   }
 
   function renderList() {
+    // 主图标库没装时「库内索引」并不代表已适配，直接给提示，避免误报已适配
+    var hasLib = state.status.ARCHIVE_ICONS === "1";
+    var tools = document.querySelector("#view-status .list-tools");
+    if (tools) tools.style.display = hasLib ? "" : "none";
+    if (!hasLib) {
+      $("apps").innerHTML = '<li class="empty">主图标库尚未安装，安装后这里会显示每个应用的适配情况。</li>';
+      $("listBadge").textContent = "—";
+      $("summary").innerHTML = "";
+      return;
+    }
+
     var list = state.installed;
     if (!list.length) {
       $("apps").innerHTML = '<li class="empty">没有读取到带桌面图标的应用，请重新打开本页面。</li>';

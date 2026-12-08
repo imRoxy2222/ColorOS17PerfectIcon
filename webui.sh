@@ -96,18 +96,30 @@ run_sync() {
   echo "同步完成"
 }
 
+# 取默认桌面包名：先用 HOME 解析，再问 shortcut 服务，最后回退 com.android.launcher
+resolve_launcher_pkg() {
+  _rl=$(cmd package resolve-activity --brief -a android.intent.action.MAIN \
+      -c android.intent.category.HOME 2>/dev/null \
+    | tr -d '\r' | sed -n 's#^\([A-Za-z][A-Za-z0-9._]*\)/[^ ]*$#\1#p' | tail -n 1)
+  [ -n "$_rl" ] && { echo "$_rl"; return 0; }
+  _rl=$(cmd shortcut get-default-launcher 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*ComponentInfo{\([^/}]*\).*/\1/p' | head -n 1)
+  [ -n "$_rl" ] && { echo "$_rl"; return 0; }
+  echo com.android.launcher
+}
+
 restart_launcher() {
-  _ok=0
-  for _p in com.android.launcher com.android.launcher3; do
-    if am force-stop "$_p" >/dev/null 2>&1; then
-      echo "- 已重启 $_p"
-      _ok=1
-    fi
-  done
-  if [ "$_ok" = 0 ]; then
-    echo "! 重启桌面失败，请手动重启桌面或设备"
+  # 只重启真正的桌面：ColorOS 上 com.android.launcher3 不是默认桌面，
+  # 强停它会触发锁屏（要求重新输入密码），所以按 HOME 解析结果来定。
+  _pkg=$(resolve_launcher_pkg)
+
+  if ! am force-stop "$_pkg" >/dev/null 2>&1; then
+    echo "! 重启桌面失败（$_pkg），请手动重启桌面或设备"
     return 1
   fi
+  # force-stop 后桌面处于 stopped 状态，主动拉起，避免停在黑屏
+  am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+  echo "- 已重启桌面（$_pkg）"
 }
 
 # 长任务后台执行，避免 WebView 的 exec 长时间阻塞；进度写入日志供轮询
