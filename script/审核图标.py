@@ -73,8 +73,21 @@ def is_pkg(d):
     return any((d / n).exists() for n in ("appinfo.txt", "icon.png") + tuple(CORE))
 
 
+# 素材目录扫描结果缓存：groups()/packages() 要 stat 上万个目录，每次请求重扫会拖慢图片加载
+_SCAN_CACHE = {"key": None, "t": 0.0, "groups": None, "items": None}
+_PKG_CACHE = {"key": None, "t": 0.0, "data": {}}
+SCAN_TTL = 30.0
+
+
 def groups():
     """返回所有素材分组（相对 SRC 的路径），如 OPPO/视频播放。"""
+    now = time.time()
+    if (
+        _SCAN_CACHE["key"] == str(SRC)
+        and _SCAN_CACHE["groups"] is not None
+        and now - _SCAN_CACHE["t"] < SCAN_TTL
+    ):
+        return _SCAN_CACHE["groups"]
     if not SRC.is_dir():
         return []
     out = []
@@ -93,14 +106,25 @@ def groups():
             walk(s, depth + 1)
 
     walk(SRC, 0)
-    return sorted(out)
+    out = sorted(out)
+    _SCAN_CACHE.update(key=str(SRC), t=now, groups=out, items=None)
+    _PKG_CACHE.update(key=str(SRC), t=now, data={})
+    return out
 
 
 def packages(group):
+    now = time.time()
+    if _PKG_CACHE["key"] == str(SRC) and now - _PKG_CACHE["t"] < SCAN_TTL:
+        got = _PKG_CACHE["data"].get(group)
+        if got is not None:
+            return got
     base = SRC if group == "." else SRC / group
     if not base.is_dir():
         return []
-    return sorted(p.name for p in base.iterdir() if p.is_dir() and is_pkg(p))
+    out = sorted(p.name for p in base.iterdir() if p.is_dir() and is_pkg(p))
+    if _PKG_CACHE["key"] == str(SRC):
+        _PKG_CACHE["data"][group] = out
+    return out
 
 
 def group_dir(group):
@@ -109,7 +133,16 @@ def group_dir(group):
 
 def all_items():
     """按分组顺序展开所有应用，返回 [(分组, 包名), ...]。"""
-    return [(g, p) for g in groups() for p in packages(g)]
+    now = time.time()
+    if (
+        _SCAN_CACHE["key"] == str(SRC)
+        and _SCAN_CACHE["items"] is not None
+        and now - _SCAN_CACHE["t"] < SCAN_TTL
+    ):
+        return _SCAN_CACHE["items"]
+    items = [(g, p) for g in groups() for p in packages(g)]
+    _SCAN_CACHE.update(key=str(SRC), t=now, items=items)
+    return items
 
 
 def appinfo(group, pkg):
@@ -499,6 +532,8 @@ document.addEventListener('keydown',e=>{{
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):
         pass
 
@@ -521,10 +556,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = Path("/tmp/icon_review.log").read_text(encoding="utf-8")
             except OSError:
                 data = "暂无日志"
+            body = data.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(data.encode())
+            self.wfile.write(body)
             return
         if parsed.path == "/unlock":
             removed = clear_stale_lock(0.0)
@@ -532,8 +569,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/img":
             q = parse_qs(parsed.query)
-            gs = groups()
-            group = q.get("group", [gs[0] if gs else "."])[0]
+            group = q.get("group", ["."])[0]
             pkg = q.get("pkg", [""])[0]
             row = q.get("row", ["src"])[0]
             fname = q.get("name", [""])[0]
@@ -614,9 +650,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(msg.encode())
         else:
+            body = msg.encode()
             self.send_response(500)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(msg.encode())
+            self.wfile.write(body)
 
 
 def main():
