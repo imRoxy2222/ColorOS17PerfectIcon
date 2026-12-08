@@ -24,10 +24,12 @@ def main(argv=None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="只分析，不写文件")
     parser.add_argument("--quiet", action="store_true", help="只输出错误")
     parser.add_argument("--no-saliency", action="store_true",
-                        help="关闭 U²-Net 显著性分割，仅使用启发式")
+                        help="关闭显著性分割，仅使用启发式")
+    parser.add_argument("--debug-mask", action="store_true",
+                        help="额外输出 debug_mask.png（显著性热区 + alpha 轮廓）")
     parser.add_argument("--model", default=None,
-                        help="U²-Net ONNX 模型路径（默认自动下载完整版 assets/u2net.onnx，"
-                             "也可用环境变量 ICONFORGE_U2NET_MODEL）")
+                        help="模型别名 isnet/birefnet-lite/u2net/u2netp "
+                             "或 ONNX 路径（默认 isnet，自动下载）")
     ns = parser.parse_args(argv)
 
     targets = collect_targets(ns.paths)
@@ -44,7 +46,8 @@ def main(argv=None) -> int:
             if not ns.quiet:
                 print(f"处理 {path}")
             process_icon(path, dry_run=ns.dry_run, quiet=ns.quiet,
-                         engine=engine, use_saliency=use_saliency)
+                         engine=engine, use_saliency=use_saliency,
+                         debug_mask=ns.debug_mask)
         except Exception as e:  # noqa: BLE001
             failed += 1
             print(f"[失败] {path}: {e}", file=sys.stderr)

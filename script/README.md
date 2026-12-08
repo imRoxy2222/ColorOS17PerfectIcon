@@ -45,7 +45,7 @@ cd script/iconforge
 # 交互式爬取 OPPO 榜单（选来源/分类/数量），下载完成后自动生成素材
 uv run python 一键爬取并适配.py
 
-# 指定输出目录（默认 script/iconforge/crawl_out）
+# 指定输出目录（默认 /tmp/crawl_out）
 uv run python 一键爬取并适配.py -o /tmp/oppo_icons
 
 # 跳过爬取，直接处理已有目录（递归查找 icon.png/jpg/webp/gif）
@@ -88,41 +88,64 @@ python3 script/检查图标适配.py --assets --pkg <包名关键词>
 python3 script/生成图标去重清单.py
 ```
 
-### 显著性模型（U²-Net）
+### 显著性模型（IS-Net / BiRefNet / U²-Net）
 
-- 默认使用**完整版 `u2net.onnx`**（约 168MB，效果更好），不提交到 git；
-  首次运行自动下载到 `iconforge/assets/`，并用 SHA-256 校验。
-- 下载优先走国内 GitHub 加速镜像，带百分比进度；可用环境变量覆盖：
-  - `ICONFORGE_U2NET_URL`：自定义下载地址；
-  - `ICONFORGE_U2NET_MODEL`：直接指定本地模型文件。
-- 想换回轻量版（4.6MB，速度快、细节略弱）：
+默认使用 **IS-Net**（1024 输入，约 168MB，Apache-2.0），首次运行自动下载到
+`iconforge/assets/`，并用 SHA-256 校验。模型看到的是原始图标（长边最多 1536），
+不再先压到 342，细线、文字和浅色描边更完整。
 
-  ```bash
-  uv run python 一键爬取并适配.py --model iconforge/assets/u2netp.onnx
-  ```
+| 别名 | 输入 | 大小 | 许可 | 说明 |
+| --- | --- | --- | --- | --- |
+| `isnet`（默认） | 1024 | ~168MB | Apache-2.0 | 纯 CNN，CUDA 单张约 0.1s |
+| `birefnet-lite` | 1024 | ~214MB | MIT | 边缘更锐利，但含 deform conv，ONNX Runtime 会回退 CPU，单张约 15s，实验性 |
+| `u2net` | 320 | ~168MB | Apache-2.0 | 与 APK 端一致的旧版 U²-Net |
+| `u2netp` | 320 | 4.6MB | Apache-2.0 | 轻量回退 |
 
-  文件不存在时会按文件名自动下载，`u2net.onnx` 同理。
-- `--model` 也可以指向任意 U²-Net 同构 ONNX；只有文件名是
-  `u2net.onnx` / `u2netp.onnx` 且文件缺失时才会触发自动下载。
-- 100 个图标用完整版在 CPU 上大约需要几分钟；下载失败或不需要 AI 分割时，
-  加 `--no-saliency` 即可回退到纯启发式，批量不会中断。
+```bash
+# 切换模型（别名或 ONNX 路径）
+uv run python 一键爬取并适配.py --model birefnet-lite
+uv run python 一键爬取并适配.py --model /path/to/model.onnx
+
+# 关闭 AI 分割，仅用启发式
+uv run python 一键爬取并适配.py --no-saliency
+```
+
+- 别名对应的权重缺失时会自动下载（按文件名识别），可用 `ICONFORGE_U2NET_MODEL`
+  指定本地文件、`ICONFORGE_U2NET_URL` 覆盖下载地址。
+- 下载失败或不需要 AI 分割时自动回退启发式，批量不会中断。
+- 想定位抠图问题可加 `--debug-mask`，会在应用目录额外输出
+  `debug_mask.png`（显著性热区 + alpha 轮廓），不计入 13 个正式文件。
+
+### 模型 A/B 评测
+
+```bash
+bash gpu.sh 评测.py --apps /tmp/oppo_icons/OPPO --limit 50 \
+    --models isnet,birefnet-lite,u2net
+```
+
+结果输出到 `crawl_out_eval/report.html`（缩略图 + 覆盖率/底部残留/边缘密度等指标），
+不会改动正式素材。
 
 ### 用 GPU 加速（可选）
 
-`uv sync` 默认装的是 CPU 版 `onnxruntime`，所以 GPU 不参与计算。U²-Net 输入只有
-320×320，CPU 单张约 20ms，换 GPU 提升有限；如果仍想启用：
+GPU 使用独立的 `onnxruntime-gpu` 环境；`uv sync` / `uv run` 会按 `uv.lock` 恢复
+CPU 版，因此启用 GPU 后请改用 `bash gpu.sh` 运行：
 
 ```bash
 cd script/iconforge
-uv pip uninstall onnxruntime
-uv pip install onnxruntime-gpu
-uv run python -c "import onnxruntime as o; print(o.get_available_providers())"
+uv pip uninstall onnxruntime onnxruntime-gpu
+uv pip install "onnxruntime-gpu==1.32.0" --index-url https://mirrors.aliyun.com/pypi/simple/
+uv pip install nvidia-cudnn-cu13 nvidia-cuda-runtime nvidia-curand \
+    --index-url https://mirrors.aliyun.com/pypi/simple/
+
+bash gpu.sh -c "import onnxruntime as o; print(o.get_available_providers())"
+bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/icons
 ```
 
-输出里出现 `CUDAExecutionProvider` 就表示可用；代码会自动优先使用它，
-初始化失败时自动回退 CPU。WSL 下 Windows 驱动只提供 `libcuda`，还需要在 Linux
-侧安装与 `onnxruntime-gpu` 版本匹配的 CUDA / cuDNN 运行库（通常可用 pip 的
-`nvidia-cudnn-cu12` 等补齐）。注意再次运行 `uv sync` 会按 `uv.lock` 装回 CPU 版。
+- 出现 `CUDAExecutionProvider` 即生效；初始化失败会自动回退 CPU。
+- WSL 下 Windows 驱动只提供 `libcuda`，CUDA 13 / cuDNN 9 运行库由上面的 pip 包提供，
+  `gpu.sh` 会把 `site-packages/nvidia/*/lib` 加入 `LD_LIBRARY_PATH`。
+- 没有 N 卡时继续用 `uv run`，保持 CPU 推理。
 
 ### 常用参数
 
@@ -131,13 +154,16 @@ uv run python -c "import onnxruntime as o; print(o.get_available_providers())"
 | `-o, --output` | 爬取输出目录 |
 | `--adapt-only DIR...` | 跳过爬取，处理已有目录 |
 | `--install` | 复制素材到模块图标目录 |
-| `--no-saliency` | 关闭 U²-Net，仅用启发式 |
-| `--model PATH` | 指定 ONNX 模型 |
+| `--no-saliency` | 关闭显著性模型，仅用启发式 |
+| `--model` | 模型别名 isnet/birefnet-lite/u2net/u2netp 或 ONNX 路径 |
+| `--debug-mask` | 额外输出 debug_mask.png 供排查 |
 | `--dry-run` | 只分析，不写文件 |
 | `--quiet` | 只输出错误 |
 
 ### 许可
 
+- IS-Net / DIS：Apache-2.0
+- BiRefNet：MIT
 - U²-Net 权重与网络结构：Apache-2.0
 - ONNX Runtime：MIT
 

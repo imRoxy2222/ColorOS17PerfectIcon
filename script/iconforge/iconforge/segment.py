@@ -26,7 +26,8 @@ class IconAnalysis:
         self.fg = None                  # HxWx4 float
         self.brand = None
         self.tags = []
-        self.saliency_used = False      # 是否实际用上了 U²-Net 显著性图
+        self.saliency_used = False      # 是否实际用上了显著性图
+        self.saliency_map = None        # 342 画布上的显著性图（调试用）
 
 
 def _detect_banner(rgb: np.ndarray, left: np.ndarray, right: np.ndarray):
@@ -222,6 +223,7 @@ def _detect_bottom_text_band(src_rgb: np.ndarray):
 def analyze(src_rgb: np.ndarray, saliency: np.ndarray | None = None) -> IconAnalysis:
     """src_rgb: VP x VP x 3 float。saliency: 可选的 U²-Net 显著性图（0..1）。"""
     a = IconAnalysis()
+    a.saliency_map = saliency
     h, w = src_rgb.shape[:2]
 
     card = _detect_card_mask(src_rgb)
@@ -318,13 +320,19 @@ def analyze(src_rgb: np.ndarray, saliency: np.ndarray | None = None) -> IconAnal
             alpha = _fuse_saliency(alpha, dist, saliency, valid, a)
         alpha = _clean_alpha(alpha, dist, a, saliency)
         alpha = _strip_bottom_pill(alpha, src_rgb, valid)
+        alpha = _strip_bottom_promo(alpha, src_rgb, valid, a)
         fg_rgb = np.clip(bg + (src_rgb - bg) / np.maximum(alpha[..., None], 0.35), 0, 255)
 
-    # 边缘 SDF 平滑
-    alpha_s = im.sdf_smooth_alpha(alpha, 0.5, 0.65)
+    # 边缘 SDF 平滑（细结构区域用更窄的抗锯齿，避免细线被磨掉）
     if a.illustration:
         alpha_s = alpha
     else:
+        alpha_s = im.sdf_smooth_alpha(alpha, 0.5, 0.65)
+        if saliency is not None:
+            protect = (saliency > 0.45) & (alpha > 0.12)
+            if protect.any():
+                sharp = im.sdf_smooth_alpha(alpha, 0.5, 0.45)
+                alpha_s = np.where(protect, sharp, alpha_s)
         fg_rgb = np.clip(bg + (src_rgb - bg) / np.maximum(alpha_s[..., None], 0.35), 0, 255)
     alpha_s[~valid] = 0.0
     fg_rgb = np.where(alpha_s[..., None] > 0.01, fg_rgb, 0)
@@ -357,16 +365,22 @@ def _vibrant_or_none(rgb):
 
 def _fuse_saliency(alpha: np.ndarray, dist: np.ndarray, sal: np.ndarray,
                    valid: np.ndarray, a: IconAnalysis) -> np.ndarray:
-    """把 U²-Net 显著性图与色差 alpha 保守融合（对应 Kotlin 端的 aiProb 融合策略）。"""
+    """把显著性图与色差 alpha 融合（模型越强，规则可以越信任模型）。"""
     s = np.clip(sal, 0.0, 1.0)
     # 1) 显著性支持的低对比度主体细节（电视外框、浅色描边等）
     detail = im.smoothstep((dist - 6.0) / 30.0) * im.smoothstep((s - 0.10) / 0.45)
     alpha = np.maximum(alpha, 0.92 * detail * valid)
 
-    # 2) 大面积“高色差但完全不被显著性支持”的促销背景（如快手底部火苗、爱奇艺极速版紫色角）。
-    #    只在前景候选区域内统计，且要求该区域足够实心：细线状淡色元素（如 B 站电视外框）
-    #    平均 alpha 很低，不能被当成背景除掉。
-    low_sal = (s < 0.10) & (dist < 140.0) & valid
+    # 1b) 高置信前景：恢复浅色文字/细描边
+    strong = (s > 0.85) & (dist > 10.0) & valid
+    alpha = np.where(strong & (alpha < 0.75), 0.75, alpha)
+
+    # 2) 大面积“高色差但完全不被显著性支持”的促销背景（快手火苗、极速版紫色角）。
+    #    只在前景候选区域内统计，并避开主主体邻域，防止吃掉抗锯齿边缘。
+    low_sal = (s < 0.06) & (dist < 220.0) & valid
+    main = alpha > 0.55
+    if main.any():
+        low_sal &= ~im.dilate_mask(main, 3)
     cand = (alpha > 0.18) & low_sal
     if cand.any():
         labels, areas, _ = im.label_components(cand)
@@ -374,7 +388,7 @@ def _fuse_saliency(alpha: np.ndarray, dist: np.ndarray, sal: np.ndarray,
         sums = np.bincount(labels.ravel(), weights=alpha.ravel(), minlength=len(areas))
         suppress = np.zeros((h, w), dtype=bool)
         for c in range(1, len(areas)):
-            if areas[c] <= 0.02 * h * w:
+            if areas[c] <= 0.008 * h * w:
                 continue
             if sums[c] / max(1, areas[c]) < 0.55:
                 continue
@@ -424,9 +438,12 @@ def _clean_alpha(alpha: np.ndarray, dist: np.ndarray, a: IconAnalysis,
             continue
         minx, miny, maxx, maxy = boxes[c]
         comp = labels == c
-        # 弱对比小噪点/投影丢弃；面积较大的低对比度细节保留
+        # 弱对比小噪点/投影丢弃；但模型高置信的细线/文字要保留
         if c != main_c and float(dist[comp].max()) < 52.0 and area < 0.01 * h * w:
-            continue
+            salient_thin = (mean_sal is not None and mean_sal[c] > 0.45
+                            and float(dist[comp].max()) > 18.0)
+            if not salient_thin:
+                continue
         # 横幅边缘残留的细长高光/波浪线
         if (c != main_c and miny > h * 0.70
                 and (maxy - miny + 1) <= max(6, int(h * 0.05))):
@@ -462,7 +479,7 @@ def _strip_bottom_pill(alpha: np.ndarray, rgb: np.ndarray, valid: np.ndarray) ->
     """
     h, w = alpha.shape
     L, C, hue = col.rgb_to_oklch(rgb)
-    warm = (C > 0.10) & (L > 0.20) & ((np.abs(hue) < 1.35) | (hue > 5.6)) & valid
+    warm = (C > 0.08) & (L > 0.20) & ((np.abs(hue) < 1.35) | (hue > 5.6)) & valid
     warm[:int(h * 0.54)] = False
     if not warm.any():
         return alpha
@@ -487,6 +504,46 @@ def _strip_bottom_pill(alpha: np.ndarray, rgb: np.ndarray, valid: np.ndarray) ->
         pill_like = (maxx - minx + 1) < w * 0.55 and (maxy - miny + 1) < h * 0.30
         remove = region & ((labels == c) | (white & pill_like))
         out[im.dilate_mask(remove, 1)] = 0.0
+    return out
+
+
+def _strip_bottom_promo(alpha: np.ndarray, rgb: np.ndarray,
+                        valid: np.ndarray, a: IconAnalysis) -> np.ndarray:
+    """删除底部 25% 内、与主体分离的促销条/文字块（不再限定暖色）。"""
+    h, w = alpha.shape
+    labels, areas, boxes = im.label_components(alpha > 0.12)
+    if len(areas) <= 1:
+        return alpha
+    upper = [c for c in range(1, len(areas)) if boxes[c][1] < h * 0.60]
+    if not upper:
+        return alpha
+    main_c = max(upper, key=lambda c: areas[c])
+    main_box = boxes[main_c]
+    L, C, _ = col.rgb_to_oklch(rgb)
+    white = (L > 0.68) & (C < 0.16) & valid
+    out = alpha.copy()
+    max_area = 0.08 * h * w
+    for c in range(1, len(areas)):
+        if c == main_c:
+            continue
+        area = areas[c]
+        if area < 30 or area > max_area:
+            continue
+        minx, miny, maxx, maxy = boxes[c]
+        if miny < h * 0.75:
+            continue
+        comp = labels == c
+        sat_frac = float(np.mean(C[comp] > 0.10))
+        white_frac = float(np.mean(white[comp]))
+        if sat_frac < 0.25 and white_frac < 0.20:
+            continue
+        # 与主体横向大面积重叠且起点在主主体内部时，可能是主体底部的字标，保守保留
+        overlap = min(maxx, main_box[2]) - max(minx, main_box[0])
+        width = maxx - minx + 1
+        if width > 0 and overlap / width > 0.85 and miny < main_box[3]:
+            continue
+        out[im.dilate_mask(comp, 1)] = 0.0
+        a.tags.append("底部促销内容")
     return out
 
 

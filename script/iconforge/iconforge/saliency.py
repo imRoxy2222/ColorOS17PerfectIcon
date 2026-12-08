@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
-"""U²-Net 系列显著性分割（ONNX Runtime，CPU）。
+"""U²-Net / IS-Net / BiRefNet 显著性分割（ONNX Runtime）。
 
-对应 Kotlin 端 OnnxSalientSegmenter：
-  * 输入按模型声明的尺寸缩放（u2netp / u2net 均为 320x320），
-    ImageNet mean/std 归一化，NCHW float32；
-  * 取第一个输出做 min-max 归一化；
+对应 Kotlin 端 OnnxSalientSegmenter，并扩展到 1024 输入的高分辨率模型：
+  * 输入按模型声明尺寸缩放（squash），ImageNet mean/std 归一化，NCHW float32；
+  * 取第一个输出：
+      - U²-Net / IS-Net：min-max 归一化；
+      - BiRefNet：输出为 logits，先 sigmoid，再做 1%/99% 分位拉伸；
   * 双线性上采样回工作画布（默认 342）。
 
-默认使用完整版 u2net.onnx（约 168MB，效果更好），首次运行自动下载并校验 sha256；
-可用 --model 指定其他 U²-Net 权重，或用 u2netp.onnx 换回 4.6MB 小模型。
+默认使用 BiRefNet-lite（1024 输入，约 224MB，MIT），首次运行自动下载并校验；
+也可用别名 isnet / u2net / u2netp，或直接传 ONNX 文件路径。
 """
 
 import hashlib
 import os
 import threading
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -23,25 +25,28 @@ from PIL import Image
 FALLBACK_SIZE = 320
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-DEFAULT_MODEL = Path(__file__).resolve().parent / "assets" / "u2net.onnx"
+ASSETS = Path(__file__).resolve().parent / "assets"
 
-# 权重不随仓库提交，首次运行按文件名识别并自动下载（国内镜像优先）。
+
+@dataclass(frozen=True)
+class ModelSpec:
+    alias: str
+    filename: str
+    size: int
+    sha256: str
+    input_size: int
+    urls: tuple
+    postprocess: str = "minmax"  # minmax | sigmoid
+
+
 MODEL_SPECS = {
-    "u2net.onnx": {
-        "sha256": "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491",
-        "size": 175997641,
-        "urls": (
-            "https://ghfast.top/https://github.com/danielgatis/rembg/releases/download/"
-            "v0.0.0/u2net.onnx",
-            "https://gh-proxy.com/https://github.com/danielgatis/rembg/releases/download/"
-            "v0.0.0/u2net.onnx",
-            "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
-        ),
-    },
-    "u2netp.onnx": {
-        "sha256": "59068186b4b7227042cba4182fb0bbd0ae61f1ea24173a0feae9f04c797022b7",
-        "size": 4609510,
-        "urls": (
+    "u2netp": ModelSpec(
+        alias="u2netp",
+        filename="u2netp.onnx",
+        size=4609510,
+        sha256="59068186b4b7227042cba4182fb0bbd0ae61f1ea24173a0feae9f04c797022b7",
+        input_size=320,
+        urls=(
             "https://ghfast.top/https://raw.githubusercontent.com/zopulus/colorosicons/"
             "main/app/src/main/assets/u2netp.onnx",
             "https://gh-proxy.com/https://raw.githubusercontent.com/zopulus/colorosicons/"
@@ -50,17 +55,68 @@ MODEL_SPECS = {
             "https://raw.githubusercontent.com/zopulus/colorosicons/main/"
             "app/src/main/assets/u2netp.onnx",
         ),
-    },
+    ),
+    "u2net": ModelSpec(
+        alias="u2net",
+        filename="u2net.onnx",
+        size=175997641,
+        sha256="8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491",
+        input_size=320,
+        urls=(
+            "https://ghfast.top/https://github.com/danielgatis/rembg/releases/download/"
+            "v0.0.0/u2net.onnx",
+            "https://gh-proxy.com/https://github.com/danielgatis/rembg/releases/download/"
+            "v0.0.0/u2net.onnx",
+            "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
+        ),
+    ),
+    "isnet": ModelSpec(
+        alias="isnet",
+        filename="isnet-general-use.onnx",
+        size=176213804,
+        sha256="4c56bbc21588459dda11efba5a4a8ee163969da109ae170fb1988c1c2ea4a90a",
+        input_size=1024,
+        urls=(
+            "https://hf-mirror.com/x-Liola-x/isnet-general-use-onnx/resolve/main/"
+            "isnet-general-use.onnx",
+            "https://huggingface.co/x-Liola-x/isnet-general-use-onnx/resolve/main/"
+            "isnet-general-use.onnx",
+            "https://ghproxy.net/github.com/danielgatis/rembg/releases/download/"
+            "v0.0.0/isnet-general-use.onnx",
+            "https://ghfast.top/https://github.com/danielgatis/rembg/releases/download/"
+            "v0.0.0/isnet-general-use.onnx",
+        ),
+    ),
+    "birefnet-lite": ModelSpec(
+        alias="birefnet-lite",
+        filename="birefnet-lite.onnx",
+        size=224005088,
+        sha256="5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+        input_size=1024,
+        urls=(
+            "https://hf-mirror.com/onnx-community/BiRefNet_lite-ONNX/resolve/main/"
+            "onnx/model.onnx",
+            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/"
+            "onnx/model.onnx",
+        ),
+        postprocess="sigmoid",
+    ),
 }
+
+DEFAULT_ALIAS = "isnet"
+DEFAULT_MODEL = ASSETS / MODEL_SPECS[DEFAULT_ALIAS].filename
+
+
+def spec_for_path(path: Path) -> ModelSpec | None:
+    return next((s for s in MODEL_SPECS.values() if s.filename == path.name), None)
 
 
 def resolve_model_path(explicit: str | None = None) -> Path:
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    env_path = os.environ.get("ICONFORGE_U2NET_MODEL")
-    if env_path:
-        return Path(env_path).expanduser().resolve()
-    return DEFAULT_MODEL
+    value = explicit or os.environ.get("ICONFORGE_U2NET_MODEL") or DEFAULT_ALIAS
+    spec = MODEL_SPECS.get(value)
+    if spec is not None:
+        return ASSETS / spec.filename
+    return Path(value).expanduser().resolve()
 
 
 def _sha256_file(path: Path) -> str:
@@ -73,14 +129,14 @@ def _sha256_file(path: Path) -> str:
 
 def _download_model(target: Path, verbose: bool = False) -> bool:
     """按文件名匹配内置权重清单，下载并校验后落盘。"""
-    spec = MODEL_SPECS.get(target.name)
+    spec = spec_for_path(target)
     if spec is None:
         return False
     urls = []
     custom = os.environ.get("ICONFORGE_U2NET_URL")
     if custom:
         urls.append(custom)
-    urls.extend(spec["urls"])
+    urls.extend(spec.urls)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -90,9 +146,9 @@ def _download_model(target: Path, verbose: bool = False) -> bool:
     for url in urls:
         try:
             if verbose:
-                print(f"[U²-Net] 下载 {target.name}（约 {spec['size'] // 1048576}MB）: {url}")
+                print(f"[显著性] 下载 {target.name}（约 {spec.size // 1048576}MB）: {url}")
             with urllib.request.urlopen(url, timeout=60) as response, open(tmp, "wb") as out:
-                total = int(response.headers.get("Content-Length") or spec["size"])
+                total = int(response.headers.get("Content-Length") or spec.size)
                 done = 0
                 next_pct = 10
                 while True:
@@ -104,24 +160,30 @@ def _download_model(target: Path, verbose: bool = False) -> bool:
                     if verbose and total > 0:
                         pct = min(100, done * 100 // total)
                         if pct >= next_pct:
-                            print(f"\r[U²-Net]   {pct:3d}%  {done // 1048576:4d}/"
+                            print(f"\r[显著性]   {pct:3d}%  {done // 1048576:4d}/"
                                   f"{total // 1048576}MB", end="", flush=True)
                             next_pct = (pct // 10 + 1) * 10
             if verbose:
                 print()
-            if tmp.stat().st_size != spec["size"] or _sha256_file(tmp) != spec["sha256"]:
+            actual_size = tmp.stat().st_size
+            if spec.size and actual_size != spec.size:
                 tmp.unlink(missing_ok=True)
                 if verbose:
-                    print("[U²-Net] 校验失败，尝试下一个镜像")
+                    print(f"[显著性] 大小不符（{actual_size} != {spec.size}），尝试下一个镜像")
+                continue
+            if spec.sha256 and _sha256_file(tmp) != spec.sha256:
+                tmp.unlink(missing_ok=True)
+                if verbose:
+                    print("[显著性] 校验失败，尝试下一个镜像")
                 continue
             tmp.replace(target)
             if verbose:
-                print(f"[U²-Net] 模型已保存到 {target}")
+                print(f"[显著性] 模型已保存到 {target}")
             return True
         except Exception as e:  # noqa: BLE001
             tmp.unlink(missing_ok=True)
             if verbose:
-                print(f"[U²-Net] 下载失败：{e}")
+                print(f"[显著性] 下载失败：{e}")
     return False
 
 
@@ -134,16 +196,17 @@ def _preferred_providers(ort) -> list[str]:
 
 
 class SaliencyEngine:
-    """惰性加载的 U²-Net 推理器。线程内共享 session。"""
+    """惰性加载的显著性推理器。线程内共享 session。"""
 
     def __init__(self, model_path: str | None = None, verbose: bool = False):
         self.model_path = resolve_model_path(model_path)
+        self.spec = spec_for_path(self.model_path)
         self.verbose = verbose
         self._session = None
         self._input_name = None
         self._output_name = None
-        self._input_h = FALLBACK_SIZE
-        self._input_w = FALLBACK_SIZE
+        self._input_h = self.spec.input_size if self.spec else FALLBACK_SIZE
+        self._input_w = self._input_h
         self._lock = threading.Lock()
         self._failed = False
 
@@ -162,13 +225,13 @@ class SaliencyEngine:
             except Exception as e:  # noqa: BLE001
                 self._failed = True
                 if self.verbose:
-                    print(f"[U²-Net] 未启用：onnxruntime 不可用（{e}）")
+                    print(f"[显著性] 未启用：onnxruntime 不可用（{e}）")
                 return None
             if not self.model_path.is_file():
                 if not _download_model(self.model_path, self.verbose):
                     self._failed = True
                     if self.verbose:
-                        print(f"[U²-Net] 未启用：模型不存在 {self.model_path}"
+                        print(f"[显著性] 未启用：模型不存在 {self.model_path}"
                               "（可设置 ICONFORGE_U2NET_MODEL 或 ICONFORGE_U2NET_URL）")
                     return None
             opts = ort.SessionOptions()
@@ -186,11 +249,11 @@ class SaliencyEngine:
             if self._session is None:
                 self._failed = True
                 if self.verbose:
-                    print(f"[U²-Net] 加载失败：{last_error}")
+                    print(f"[显著性] 加载失败：{last_error}")
                 return None
             self._input_name = self._session.get_inputs()[0].name
             self._output_name = self._session.get_outputs()[0].name
-            # 输入可能是固定尺寸，也可能是动态尺寸（'?'），动态时回退到 320
+            # 输入可能是固定尺寸，也可能是动态尺寸（'?'），动态时回退到模型默认值
             shape = list(self._session.get_inputs()[0].shape)
             if len(shape) == 4:
                 if isinstance(shape[2], int) and shape[2] > 0:
@@ -199,7 +262,7 @@ class SaliencyEngine:
                     self._input_w = int(shape[3])
             if self.verbose:
                 used = ", ".join(self._session.get_providers())
-                print(f"[U²-Net] 已启用 {self.model_path.name} "
+                print(f"[显著性] 已启用 {self.model_path.name} "
                       f"({self._input_w}x{self._input_h}) [{used}]")
             return self._session
 
@@ -216,14 +279,20 @@ class SaliencyEngine:
             x = (x - IMAGENET_MEAN) / IMAGENET_STD
             x = np.transpose(x, (2, 0, 1))[None, ...].astype(np.float32)
             raw = session.run([self._output_name], {self._input_name: x})[0]
-            raw = np.asarray(raw, dtype=np.float32)
-            raw = raw.reshape(raw.shape[-2], raw.shape[-1])
-            lo, hi = float(raw.min()), float(raw.max())
-            raw = (raw - lo) / max(1e-5, hi - lo)
-            return _bilinear_to(raw, target_size)
+            map_ = np.asarray(raw, dtype=np.float32)
+            while map_.ndim > 2:
+                map_ = map_[0]
+            if self.spec is not None and self.spec.postprocess == "sigmoid":
+                map_ = 1.0 / (1.0 + np.exp(-np.clip(map_, -30.0, 30.0)))
+                lo, hi = np.percentile(map_, 1.0), np.percentile(map_, 99.0)
+                map_ = np.clip((map_ - lo) / max(1e-5, hi - lo), 0.0, 1.0)
+            else:
+                lo, hi = float(map_.min()), float(map_.max())
+                map_ = (map_ - lo) / max(1e-5, hi - lo)
+            return _bilinear_to(map_, target_size)
         except Exception as e:  # noqa: BLE001
             if self.verbose:
-                print(f"[U²-Net] 推理失败，回退启发式：{e}")
+                print(f"[显著性] 推理失败，回退启发式：{e}")
             return None
 
 

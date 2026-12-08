@@ -1,26 +1,41 @@
 IconForge 第三方组件声明
 ========================
 
-本工具（tools/iconforge）在运行时会使用以下第三方组件。它们与仓库主体代码
+本工具（script/iconforge）在运行时会使用以下第三方组件。它们与仓库主体代码
 的许可证相互独立，分发本工具或以源码/二进制形式再分发时请一并保留本声明。
 
-1. U²-Net（显著性目标检测网络结构与权重）
+1. IS-Net / DIS（默认显著性模型，显著目标分割）
+   - 版权：Xuebin Qin 等（DIS 项目团队）
+   - 许可证：Apache License 2.0
+   - 项目地址：https://github.com/xuebinqin/DIS
+   - 权重文件：iconforge/assets/isnet-general-use.onnx（约 168MB，
+     取自 rembg / Hugging Face 镜像的上游权重）；不纳入 git，
+     首次运行时自动下载并校验 sha256。
+
+2. BiRefNet（可选显著性模型）
+   - 版权：ZhengPeng7 等
+   - 许可证：MIT License（onnx-community 的 ONNX 导出）
+   - 项目地址：https://github.com/ZhengPeng7/BiRefNet
+   - 权重文件：iconforge/assets/birefnet-lite.onnx（约 214MB）；
+     不纳入 git，首次运行时自动下载并校验 sha256。
+   - 注意：其 deformable conv 在 ONNX Runtime CUDA EP 上会回退 CPU，
+     单张推理约 15 秒，仅作实验性对比。
+
+3. U²-Net（旧版显著性模型）
    - 版权：Xuebin Qin, Zichen Zhang, Chenyang Ma, Masakazu Kondo,
            Yiannis Tagawa, Takuya Kobayashi, Jun S. Yu, Kenji Yokota,
            Bin Xiao（原作者团队）
    - 许可证：Apache License 2.0
    - 项目地址：https://github.com/xuebinqin/U-2-Net
-   - 权重文件：iconforge/assets/u2net.onnx（完整版，默认，约 168MB，
-     取自 rembg 发布的上游权重）、iconforge/assets/u2netp.onnx（轻量版，约 4.6MB）；
+   - 权重文件：iconforge/assets/u2net.onnx（完整版，约 168MB）、
+     iconforge/assets/u2netp.onnx（轻量版，约 4.6MB）；
      均不纳入 git，首次运行时自动下载并校验 sha256。
-   - 也可用 --model / ICONFORGE_U2NET_MODEL 换成更大的 U²-Net 同构权重
-     （如 u2net.onnx，同样为 Apache-2.0）；替换后的模型许可证请自行核对。
 
-2. ONNX Runtime（跨平台神经网络推理引擎）
+4. ONNX Runtime（跨平台神经网络推理引擎）
    - 版权：Microsoft Corporation
    - 许可证：MIT License
    - 项目地址：https://github.com/microsoft/onnxruntime
-   - 通过 Python 包 `onnxruntime` 使用，不随本仓库分发二进制。
+   - 通过 Python 包 `onnxruntime` / `onnxruntime-gpu` 使用，不随本仓库分发二进制。
 
 Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
 MIT License 全文：https://opensource.org/licenses/MIT

@@ -5,5 +5,7 @@ __pycache__/
 dist/
 build/
 crawl_out/
-# U²-Net 权重按需自动下载，不纳入版本管理
+crawl_out_eval/
+# 显著性模型权重按需自动下载，不纳入版本管理
 *.onnx
+*.onnx.part

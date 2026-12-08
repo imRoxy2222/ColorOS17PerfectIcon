@@ -19,7 +19,7 @@ from .segment import IconAnalysis, analyze
 
 def process_icon(path: str, dry_run: bool = False, quiet: bool = False,
                  engine: SaliencyEngine | None = None,
-                 use_saliency: bool = True) -> IconAnalysis:
+                 use_saliency: bool = True, debug_mask: bool = False) -> IconAnalysis:
     """读取 icon.png，分析后在同目录写出 ART+ 与暗色素材。
 
     engine 由调用方创建并在整批中复用；传 None 或 use_saliency=False 时
@@ -27,9 +27,14 @@ def process_icon(path: str, dry_run: bool = False, quiet: bool = False,
     """
     arr = np.asarray(Image.open(path).convert("RGBA")).astype(np.float32)
     alpha0 = arr[..., 3:4] / 255.0
-    rgb = im.resize_rgb(arr[..., :3] * alpha0 + 255.0 * (1.0 - alpha0), VP)
+    composed = arr[..., :3] * alpha0 + 255.0 * (1.0 - alpha0)
+    rgb = im.resize_rgb(composed, VP)
 
-    sal = engine.predict(rgb, VP) if (use_saliency and engine is not None) else None
+    # 显著性模型用原图（长边上限 1536），避免先压到 342 再上采样丢细节
+    sal_src = composed
+    if max(composed.shape[:2]) > 1536:
+        sal_src = im.resize_rgb(composed, 1536)
+    sal = engine.predict(sal_src, VP) if (use_saliency and engine is not None) else None
     a = analyze(rgb, saliency=sal)
     a.saliency_used = sal is not None
     if a.fg is None:
@@ -95,6 +100,9 @@ def process_icon(path: str, dry_run: bool = False, quiet: bool = False,
     for name, img in files.items():
         im.save_png(img, os.path.join(out_dir, name))
 
+    if debug_mask:
+        _save_debug_mask(out_dir, rgb, a)
+
     if not quiet:
         print(f"  完成 {os.path.basename(out_dir)}: cut={a.cut} split={a.split_x} "
               f"illustration={a.illustration} saliency={a.saliency_used} tags={a.tags}")
@@ -102,6 +110,23 @@ def process_icon(path: str, dry_run: bool = False, quiet: bool = False,
 
 
 ICON_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+def _save_debug_mask(out_dir: str, rgb: np.ndarray, a: IconAnalysis) -> None:
+    """输出原图 + 显著性热区 + alpha 轮廓，便于定位抠图问题。"""
+    base = np.clip(rgb, 0, 255).astype(np.uint8)
+    if a.saliency_map is not None:
+        heat = np.clip(a.saliency_map, 0.0, 1.0)
+        overlay = np.stack([heat * 255.0, np.zeros_like(heat), np.zeros_like(heat)], axis=2)
+        base = np.clip(base.astype(np.float32) * 0.55 + overlay * 0.45, 0, 255).astype(np.uint8)
+    alpha = a.fg[..., 3].astype(np.float32) / 255.0
+    gy, gx = np.gradient(alpha)
+    edge = (np.abs(gx) + np.abs(gy)) > 0.12
+    base = base.copy()
+    base[edge] = (0, 255, 0)
+    Image.fromarray(base, "RGB").save(
+        os.path.join(out_dir, "debug_mask.png"), "PNG", optimize=True
+    )
 
 
 def _find_icon(dirpath: str, files) -> str | None:
