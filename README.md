@@ -1,5 +1,7 @@
 # ColorOS17 完美图标
 
+![仓库体积](https://img.shields.io/github/repo-size/imRoxy2222/ColorOS17PerfectIcon)
+
 为 ColorOS 补充第三方应用图标的 Magisk 模块，附带一个 Android 应用，导入模块 zip 后
 即可查看哪些应用已适配 / 未适配，并把手机上现有的图标素材导出成 zip，方便补做缺失的图标。
 
@@ -133,6 +135,7 @@ Release 产物名与本地打包不同，统一为 `ColorOS17PerfectIcon_<提交
 ## 致谢
 
 - [AppMarket](https://gitlab.com/FengGuan/AppMarket)：`script/自动爬取排行榜应用图标.py` 的榜单接口与签名协议参考该项目实现。
+- [colorosicons](https://github.com/zopulus/colorosicons)：`script/iconforge` 参考该项目实现。
 
 ## 许可证
 
