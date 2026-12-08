@@ -4201,4 +4201,5 @@
     <icon name="com.tencent.phoenix" package="com.tencent.phoenix"/>
     <icon name="com.tutuai.app" package="com.tutuai.app"/>
     <icon name="com.video.beauty" package="com.video.beauty"/>
+    <icon name="com.video.watermark" package="com.video.watermark"/>
 </iconinfo>
