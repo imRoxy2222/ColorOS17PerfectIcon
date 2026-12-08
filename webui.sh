@@ -40,12 +40,36 @@ _launcher_packages() {
   fi
 }
 
+# ---------- 任务锁 ----------
+# 锁文件里保存后台任务 PID：WebUI 被划掉或进程被杀时，下次查询/启动会自动清掉残留锁。
+job_pid() {
+  [ -f "$LOCK_FILE" ] || return 1
+  _jp=$(tr -d ' \r\n' < "$LOCK_FILE" 2>/dev/null)
+  case "$_jp" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  echo "$_jp"
+}
+
+job_alive() {
+  _ja=$(job_pid) || return 1
+  [ -d "/proc/$_ja" ]
+}
+
+clean_stale_lock() {
+  [ -f "$LOCK_FILE" ] || return 0
+  job_alive && return 0
+  rm -f "$LOCK_FILE"
+  echo "- 已清理残留任务锁"
+}
+
 cmd_status() {
   echo "VERSION=$(module_version)"
   if [ -f "$ICON_ARCHIVE" ]; then echo "ARCHIVE_ICONS=1"; else echo "ARCHIVE_ICONS=0"; fi
   if [ -f "$MORPH_ARCHIVE" ]; then echo "ARCHIVE_MORPH=1"; else echo "ARCHIVE_MORPH=0"; fi
   if [ -f "$MODDIR/morph.enabled" ]; then echo "MORPH_ENABLED=1"; else echo "MORPH_ENABLED=0"; fi
-  if [ -f "$LOCK_FILE" ]; then echo "BUSY=1"; else echo "BUSY=0"; fi
+  clean_stale_lock >/dev/null 2>&1
+  if job_alive; then echo "BUSY=1"; else echo "BUSY=0"; fi
 
   _launcher_packages | awk '{print "P\t" $0}'
 
@@ -127,15 +151,20 @@ start_job() {
   _job=$1
   _arg=$2
   mkdir -p "$STATE_DIR" 2>/dev/null
-  if [ -f "$LOCK_FILE" ]; then
+  clean_stale_lock >/dev/null 2>&1
+  if job_alive; then
     echo "BUSY"
     return 1
   fi
-  : > "$LOCK_FILE"
   rm -f "$DONE_FILE"
-  ( sh "$MODDIR/webui.sh" "$_job" "$_arg" > "$LOG_FILE" 2>&1
-    echo "$?" > "$DONE_FILE"
-    rm -f "$LOCK_FILE" ) &
+  # 独立会话运行：锁里存的是会话首进程 PID，终止时可以整组结束（含 curl 等子进程）
+  setsid sh -c '
+    echo $$ > "$0"
+    sh "$1" "$2" "$3" > "$4" 2>&1
+    echo $? > "$5"
+    rm -f "$0"
+  ' "$LOCK_FILE" "$MODDIR/webui.sh" "$_job" "$_arg" "$LOG_FILE" "$DONE_FILE" \
+    </dev/null >/dev/null 2>&1 &
   echo "STARTED"
 }
 
@@ -145,7 +174,8 @@ cmd_install() {
     base|morph) ;;
     *) echo "ERR 参数无效"; return 2 ;;
   esac
-  if [ -f "$LOCK_FILE" ]; then echo "BUSY"; return 1; fi
+  clean_stale_lock >/dev/null 2>&1
+  if job_alive; then echo "BUSY"; return 1; fi
 
   if [ "$_kind" = base ]; then
     if [ -f "$ICON_ARCHIVE" ]; then echo "ERR 主图标库已安装"; return 1; fi
@@ -194,7 +224,8 @@ cmd_sync() {
       run_sync incremental
       ;;
     full)
-      if [ -f "$LOCK_FILE" ]; then echo "BUSY"; return 1; fi
+      clean_stale_lock >/dev/null 2>&1
+      if job_alive; then echo "BUSY"; return 1; fi
       start_job _syncfull ""
       ;;
     *) echo "ERR 参数无效"; return 2 ;;
@@ -214,6 +245,48 @@ cmd_log() {
   fi
 }
 
+cmd_cancel() {
+  _n=0
+  _pid=$(job_pid 2>/dev/null)
+  if [ -n "$_pid" ]; then
+    # 任务以 setsid 启动，pid 即进程组 ID，负号整组结束
+    kill -9 -"$_pid" 2>/dev/null
+    kill -9 "$_pid" 2>/dev/null
+    _n=1
+  fi
+
+  # 兜底：扫描残留任务进程，最多 3 轮（防止重试循环又拉起新的 curl）
+  _round=0
+  while [ "$_round" -lt 3 ]; do
+    _psline=$(ps -A -o PID,ARGS 2>/dev/null)
+    case "$_psline" in
+      *PID*) ;;
+      *) _psline=$(ps -A -o PID,CMDLINE 2>/dev/null) ;;
+    esac
+    _pids=$(printf '%s\n' "$_psline" \
+      | grep -E 'webui\.sh (_install|_syncfull)' | grep -v grep | awk '{print $1}')
+    [ -z "$_pids" ] && break
+    for _cp in $_pids; do
+      kill -9 "$_cp" 2>/dev/null
+      _n=$((_n + 1))
+    done
+    _round=$((_round + 1))
+    sleep 1
+  done
+
+  rm -f "$LOCK_FILE"
+  if [ "$_n" -gt 0 ]; then
+    echo 1 > "$DONE_FILE"
+    {
+      echo ""
+      echo "! 已手动终止任务"
+    } >> "$LOG_FILE" 2>/dev/null
+    echo "- 已终止任务进程"
+  else
+    echo "当前没有运行中的任务"
+  fi
+}
+
 # 输出「包名<TAB>应用名」；dex 缺失或运行失败时不输出，前端回退到包名
 cmd_labels() {
   [ -f "$LABEL_DEX" ] || return 0
@@ -227,10 +300,11 @@ case "$1" in
   restart) restart_launcher ;;
   log) cmd_log ;;
   labels) cmd_labels ;;
+  cancel) cmd_cancel ;;
   _install) cmd__install "$2" ;;
   _syncfull) run_sync full ;;
   *)
-    echo "usage: webui.sh status|labels|install base|install morph|sync incremental|sync full|restart|log"
+    echo "usage: webui.sh status|labels|install base|install morph|sync incremental|sync full|restart|cancel|log"
     exit 2
     ;;
 esac

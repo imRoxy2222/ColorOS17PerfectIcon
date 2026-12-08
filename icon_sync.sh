@@ -295,11 +295,13 @@ _sync_dl_once() {
   (
     _do_rc=1
     if command -v curl >/dev/null 2>&1; then
-      curl -fL -sS --connect-timeout 15 -o "$_do_dst" "$_do_url" && _do_rc=0
+      # 60 秒内平均速度低于 1 KB/s 视为卡死，避免 WebUI 永远停在 0%
+      curl -fL -sS --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+        --max-time 3600 -o "$_do_dst" "$_do_url" && _do_rc=0
     fi
     if [ "$_do_rc" -ne 0 ] && command -v wget >/dev/null 2>&1; then
       rm -f "$_do_dst"
-      wget -q -O "$_do_dst" "$_do_url" && _do_rc=0
+      wget -q -T 60 -O "$_do_dst" "$_do_url" && _do_rc=0
     fi
     if [ "$_do_rc" -ne 0 ]; then
       _do_bb=
@@ -308,7 +310,7 @@ _sync_dl_once() {
       done
       if [ -n "$_do_bb" ]; then
         rm -f "$_do_dst"
-        "$_do_bb" wget -q -O "$_do_dst" "$_do_url" && _do_rc=0
+        "$_do_bb" wget -q -T 60 -O "$_do_dst" "$_do_url" && _do_rc=0
       elif command -v toybox >/dev/null 2>&1; then
         rm -f "$_do_dst"
         toybox wget -q -O "$_do_dst" "$_do_url" && _do_rc=0

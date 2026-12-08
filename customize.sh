@@ -75,13 +75,15 @@ fi
 if [ "$want_icons" = 1 ] && [ ! -f "$ICON_ARCHIVE" ]; then
   ui_print "- 因KSU模块仓库闲置模块大小需<100MB"
   ui_print "- 即将从Github Release下载ColorOSPerfectIcon-icons.bin"
-  ui_print "- 下载速度过慢请给KSU APP代理白名单"
+  ui_print "- 下载由 root 进程发起，给 KernelSU 应用单独加代理不生效"
+  ui_print "- 下载慢请在代理软件里使用全局/TUN 模式（或关闭分应用代理）"
   download_file "$ICONS_URL" "$ICON_ARCHIVE" "$ICONS_SHA256" \
     || abort "! 图标素材下载失败，请检查网络后重新刷入"
 fi
 
 if [ "$want_morph" = 1 ] && [ ! -f "$MORPH_ARCHIVE" ]; then
   ui_print "- 即将从Github Release下载异形图标素材"
+  ui_print "- 下载由 root 进程发起，代理需使用全局/TUN 模式"
   if ! download_file "$MORPH_URL" "$MORPH_ARCHIVE" "$MORPH_SHA256"; then
     rm -f "$MORPH_ARCHIVE"
     want_morph=0

@@ -312,6 +312,11 @@
     $("logCard").classList.add("show");
   }
 
+  function setLogActions(running) {
+    var box = $("logActions");
+    if (box) box.style.display = running ? "" : "none";
+  }
+
   function stopPolling() {
     if (state.pollTimer) {
       clearInterval(state.pollTimer);
@@ -322,6 +327,7 @@
   function pollLog() {
     stopPolling();
     showLog();
+    setLogActions(true);
     $("logBadge").textContent = "运行中";
     $("logBadge").className = "badge warn";
     state.pollTimer = setInterval(async function () {
@@ -335,6 +341,7 @@
         $("logOut").scrollTop = $("logOut").scrollHeight;
         if (done) {
           stopPolling();
+          setLogActions(false);
           var ok = done[1] === "0";
           $("logBadge").textContent = ok ? "已完成" : "失败";
           $("logBadge").className = "badge" + (ok ? "" : " warn");
@@ -407,9 +414,11 @@
       renderAll();
       if (state.jobRunning) {
         setButtonsDisabled(true);
+        setLogActions(true);
         if (!state.pollTimer) pollLog();
       } else {
         setButtonsDisabled(false);
+        setLogActions(false);
       }
     } catch (e) {
       flashBanner("读取状态失败：" + (e && e.message ? e.message : e));
@@ -443,6 +452,9 @@
     });
     $("btnRestart").addEventListener("click", function () {
       runForeground(this, CMD + "restart", "重启中");
+    });
+    $("btnCancel").addEventListener("click", function () {
+      runForeground(this, CMD + "cancel", "终止中");
     });
     $("search").addEventListener("input", function (e) {
       state.query = e.target.value;
