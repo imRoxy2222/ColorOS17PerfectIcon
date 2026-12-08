@@ -61,8 +61,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="爬取排行榜图标并生成 ColorOS 图标素材",
     )
-    parser.add_argument("-o", "--output", default=str(BASE / "crawl_out"),
-                        help="爬取输出目录，默认 script/crawl_out")
+    parser.add_argument("-o", "--output", default="/tmp/crawl_out",
+                        help="爬取输出目录，默认 /tmp/crawl_out")
     parser.add_argument("--adapt-only", nargs="+", metavar="DIR",
                         help="跳过爬取，直接处理已有目录")
     parser.add_argument("--install", action="store_true",

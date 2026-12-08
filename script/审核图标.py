@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """图标审核工具：浏览器逐条预览图标素材，点按钮自动添加并提交 git。
 
-素材默认目录为 /tmp/OPPO，其下每个子目录是一个分类（视频播放、实用工具等），
-分类内每个子目录是一个应用（包名）。
+素材默认目录为 /tmp/crawl_out，按 <厂商>/<分类>/<包名> 组织（例如
+/tmp/crawl_out/OPPO/视频播放/com.example.app），也兼容少一层的
+<分类>/<包名> 或直接平铺 <包名> 的目录结构。
 
 用法：
-    python3 script/审核图标.py [--port 8765] [--src /tmp/OPPO]
-然后浏览器打开 http://localhost:8765
+    python3 script/审核图标.py [--port 8770] [--src /tmp/crawl_out]
+然后浏览器打开 http://localhost:8770
 """
+
 import argparse
 import hashlib
 import json
@@ -30,11 +32,15 @@ BLOBS = REPO / "dedupe_blobs"
 STATE = Path(os.environ.get("ICON_REVIEW_STATE", "/tmp/icon_review_state.json"))
 
 CORE = ["recfg.png", "recbg.png", "rec_night.png"]
-SRC = Path(os.environ.get("ICON_SRC", "/tmp/OPPO"))
+SRC = Path(os.environ.get("ICON_SRC", "/tmp/crawl_out"))
 
 
 def load_lists():
-    night = {l.strip() for l in NIGHT_FILL.read_text(encoding="utf-8").splitlines() if l.strip()}
+    night = {
+        l.strip()
+        for l in NIGHT_FILL.read_text(encoding="utf-8").splitlines()
+        if l.strip()
+    }
     dedupe = {}
     for line in DEDUPE_LIST.read_text(encoding="utf-8").splitlines():
         parts = line.split()
@@ -60,25 +66,56 @@ def resolve(pkg, name, base_dir):
     return None
 
 
-def categories():
-    return sorted(p.name for p in SRC.iterdir() if p.is_dir())
+def is_pkg(d):
+    return any((d / n).exists() for n in ("appinfo.txt", "icon.png") + tuple(CORE))
 
 
-def packages(cat):
-    base = SRC / cat
+def groups():
+    """返回所有素材分组（相对 SRC 的路径），如 OPPO/视频播放。"""
+    if not SRC.is_dir():
+        return []
+    out = []
+
+    def walk(d, depth):
+        try:
+            subs = [p for p in d.iterdir() if p.is_dir()]
+        except OSError:
+            return
+        if any(is_pkg(s) for s in subs):
+            out.append(str(d.relative_to(SRC)) if d != SRC else ".")
+            return
+        if depth >= 4:
+            return
+        for s in subs:
+            walk(s, depth + 1)
+
+    walk(SRC, 0)
+    return sorted(out)
+
+
+def packages(group):
+    base = SRC if group == "." else SRC / group
     if not base.is_dir():
         return []
-    return sorted(p.name for p in base.iterdir() if p.is_dir())
+    return sorted(p.name for p in base.iterdir() if p.is_dir() and is_pkg(p))
+
+
+def group_dir(group):
+    return SRC if group == "." else SRC / group
 
 
 def all_items():
-    """按分类顺序展开所有应用，返回 [(分类, 包名), ...]。"""
-    return [(c, p) for c in categories() for p in packages(c)]
+    """按分组顺序展开所有应用，返回 [(分组, 包名), ...]。"""
+    return [(g, p) for g in groups() for p in packages(g)]
 
 
-def appinfo(cat, pkg):
-    f = SRC / cat / pkg / "appinfo.txt"
-    lines = [l.strip() for l in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+def appinfo(group, pkg):
+    f = group_dir(group) / pkg / "appinfo.txt"
+    lines = (
+        [l.strip() for l in f.read_text(encoding="utf-8").splitlines()]
+        if f.exists()
+        else []
+    )
     name = lines[0] if lines else pkg
     version = lines[2] if len(lines) > 2 else ""
     return name, version
@@ -98,12 +135,12 @@ def md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
-def same_as_repo(cat, pkg):
+def same_as_repo(group, pkg):
     """仓库已有该应用，且三件套与本次素材逐字节一致时，视为已处理。"""
     repo = UX / pkg
     if not repo.is_dir():
         return False
-    src = SRC / cat / pkg
+    src = group_dir(group) / pkg
     for n in CORE:
         s = src / n
         r = resolve(pkg, n, repo)
@@ -140,13 +177,13 @@ def ensure_entry(path, needle, newline, closing):
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def apply_decision(cat, pkg, choice):
-    name, _ = appinfo(cat, pkg)
+def apply_decision(group, pkg, choice):
+    name, _ = appinfo(group, pkg)
     is_existing = (UX / pkg).is_dir()
     if choice == "skip":
         return True, "已跳过"
 
-    src_dir = SRC / cat / pkg
+    src_dir = group_dir(group) / pkg
     dst = UX / pkg
     dst.mkdir(parents=True, exist_ok=True)
     for n in CORE:
@@ -155,24 +192,35 @@ def apply_decision(cat, pkg, choice):
             return False, f"源文件缺失：{src_file}"
         (dst / n).write_bytes(src_file.read_bytes())
 
-    ensure_entry(ALL_APPS, f'package="{pkg}"',
-                 f'    <icon name="{pkg}" package="{pkg}"/>', "</iconinfo>")
-    ensure_entry(DRAWABLE, f'package="{pkg}"',
-                 f'    <item package="{pkg}"/>', "</packageInfo>")
+    ensure_entry(
+        ALL_APPS,
+        f'package="{pkg}"',
+        f'    <icon name="{pkg}" package="{pkg}"/>',
+        "</iconinfo>",
+    )
+    ensure_entry(
+        DRAWABLE, f'package="{pkg}"', f'    <item package="{pkg}"/>', "</packageInfo>"
+    )
 
     strip_list_entries(pkg)
 
     code, out = run([sys.executable, "script/生成图标去重清单.py"])
     if code != 0:
         return False, "去重失败：\n" + out
-    code, out = run([sys.executable, "script/检查图标适配.py", "--assets", "--pkg", pkg])
+    code, out = run(
+        [sys.executable, "script/检查图标适配.py", "--assets", "--pkg", pkg]
+    )
     if code != 0:
         return False, "校验未通过：\n" + out
 
     run(["git", "add", "-A"])
     code, diff = run(["git", "diff", "--cached", "--quiet"])
     if code != 0:
-        msg = f"feat: 适配{name}({pkg})" if not is_existing else f"feat: 更新{name}({pkg})图标素材"
+        msg = (
+            f"feat: 适配{name}({pkg})"
+            if not is_existing
+            else f"feat: 更新{name}({pkg})图标素材"
+        )
         code, out = run(["git", "commit", "-q", "-m", msg])
         if code != 0:
             return False, "提交失败：\n" + out
@@ -180,34 +228,47 @@ def apply_decision(cat, pkg, choice):
     return True, "素材无变化，未提交"
 
 
-def cell(cat, pkg, row, fname, label):
-    base = (UX / pkg) if row == "repo" else (SRC / cat / pkg)
+def cell(group, pkg, row, fname, label):
+    base = (UX / pkg) if row == "repo" else (group_dir(group) / pkg)
     if row == "repo":
         if resolve(pkg, fname, base) is None:
-            return '<div class="cell"><div class="ph">缺失</div><span>%s</span></div>' % label
-    url = f"/img?cat={quote(cat)}&pkg={quote(pkg)}&row={row}&name={quote(fname)}"
-    return '<div class="cell"><div class="thumb"><img src="%s" alt="%s"></div><span>%s</span></div>' % (url, label, label)
+            return (
+                '<div class="cell"><div class="ph">缺失</div><span>%s</span></div>'
+                % label
+            )
+    url = f"/img?group={quote(group)}&pkg={quote(pkg)}&row={row}&name={quote(fname)}"
+    return (
+        '<div class="cell"><div class="thumb"><img src="%s" alt="%s"></div><span>%s</span></div>'
+        % (url, label, label)
+    )
 
 
-def page(cat, pkg, idx, total, decisions, done):
-    name, version = appinfo(cat, pkg)
+def page(group, pkg, idx, total, done):
+    name, version = appinfo(group, pkg)
     existing = (UX / pkg).is_dir()
 
-    src_cells = cell(cat, pkg, "src", "icon.png", "icon") + "".join(
-        cell(cat, pkg, "src", f, f[:-4]) for f in CORE)
+    src_cells = cell(group, pkg, "src", "icon.png", "icon") + "".join(
+        cell(group, pkg, "src", f, f[:-4]) for f in CORE
+    )
 
     if existing:
         repo_cells = '<div class="slot"></div>' + "".join(
-            cell(cat, pkg, "repo", f, f[:-4]) for f in CORE)
-        grid = ('<div class="tag repo">仓库原有</div>' + repo_cells
-                + '<div class="tag src">本次处理</div>' + src_cells)
+            cell(group, pkg, "repo", f, f[:-4]) for f in CORE
+        )
+        grid = (
+            '<div class="tag repo">仓库原有</div>'
+            + repo_cells
+            + '<div class="tag src">本次处理</div>'
+            + src_cells
+        )
     else:
         grid = '<div class="tag src">本次处理</div>' + src_cells
 
     tabs = "".join(
-        '<a class="%s" href="/?start=%s">%s <em>%d</em></a>' % (
-            "active" if c == cat else "", quote(c), c, len(packages(c)))
-        for c in categories())
+        '<a class="%s" href="/?start=%s">%s <em>%d</em></a>'
+        % ("active" if g == group else "", quote(g), g, len(packages(g)))
+        for g in groups()
+    )
 
     buttons = '<button class="ok" onclick="decide(\'add\')">添加</button>'
     if existing:
@@ -253,18 +314,18 @@ button:disabled{{opacity:.5;cursor:wait}}
   <div class="title">
     <h1>{idx}/{total} · {name}</h1>
     <span class="meta">{pkg} {version}</span>
-    <span class="badge {'new' if not existing else ''}">{'新增应用' if not existing else '已有适配'}</span>
-    <span class="meta">{cat} · 已完成 {done}/{total}</span>
+    <span class="badge {"new" if not existing else ""}">{"新增应用" if not existing else "已有适配"}</span>
+    <span class="meta">{group} · 已完成 {done}/{total}</span>
   </div>
   <nav class="cats">{tabs}</nav>
 </header>
 <main><div class="grid">{grid}</div><div id="log"></div></main>
 <footer>{buttons}</footer>
 <script>
-const CAT={json.dumps(cat, ensure_ascii=False)}, PKG={json.dumps(pkg)};
+const GROUP={json.dumps(group, ensure_ascii=False)}, PKG={json.dumps(pkg)};
 async function decide(choice){{
   document.querySelectorAll('button').forEach(b=>b.disabled=true);
-  const r=await fetch('/decide',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{cat:CAT,pkg:PKG,choice}})}});
+  const r=await fetch('/decide',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{group:GROUP,pkg:PKG,choice}})}});
   const t=await r.text();
   if(r.ok){{location.reload();}}else{{document.getElementById('log').textContent=t;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
 }}
@@ -295,19 +356,21 @@ class Handler(BaseHTTPRequestHandler):
             os._exit(0)
         if parsed.path == "/img":
             q = parse_qs(parsed.query)
-            cats = categories()
-            cat = q.get("cat", [cats[0] if cats else ""])[0]
+            gs = groups()
+            group = q.get("group", [gs[0] if gs else "."])[0]
             pkg = q.get("pkg", [""])[0]
             row = q.get("row", ["src"])[0]
             fname = q.get("name", [""])[0]
-            base = (UX / pkg) if row == "repo" else (SRC / cat / pkg)
+            base = (UX / pkg) if row == "repo" else (group_dir(group) / pkg)
             p = resolve(pkg, fname, base) if row == "repo" else (base / fname)
             if p is None or not p.exists():
                 self.send_error(404)
                 return
             data = p.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(str(p))[0] or "image/png")
+            self.send_header(
+                "Content-Type", mimetypes.guess_type(str(p))[0] or "image/png"
+            )
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -320,18 +383,18 @@ class Handler(BaseHTTPRequestHandler):
         s = state()
         decisions = s["decisions"]
         i = 0
-        if start in categories():
-            for j, (c, _) in enumerate(items):
-                if c == start:
+        if start in groups():
+            for j, (g, _) in enumerate(items):
+                if g == start:
                     i = j
                     break
         auto = 0
         while i < len(items):
-            c, p = items[i]
+            g, p = items[i]
             if p in decisions:
                 i += 1
                 continue
-            if same_as_repo(c, p):
+            if same_as_repo(g, p):
                 decisions[p] = "same"
                 auto += 1
                 i += 1
@@ -340,12 +403,14 @@ class Handler(BaseHTTPRequestHandler):
         if auto:
             save_state(s)
         if not items or i >= len(items):
-            self.send_html('<!doctype html><meta charset=utf-8><div style="font-family:sans-serif;padding:24px">'
-                           '<h2>全部审核完成</h2></div>')
+            self.send_html(
+                '<!doctype html><meta charset=utf-8><div style="font-family:sans-serif;padding:24px">'
+                f"<h2>全部审核完成（素材目录：{SRC}）</h2></div>"
+            )
             return
         done = sum(1 for _, p in items if p in decisions)
-        cat, pkg = items[i]
-        self.send_html(page(cat, pkg, i + 1, len(items), decisions, done))
+        group, pkg = items[i]
+        self.send_html(page(group, pkg, i + 1, len(items), done))
 
     def do_POST(self):
         if self.path != "/decide":
@@ -353,13 +418,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
-        cat = payload.get("cat", default_cat())
+        gs = groups()
+        group = payload.get("group") or (gs[0] if gs else "")
         pkg = payload.get("pkg", "")
         choice = payload.get("choice", "")
-        if cat not in categories() or pkg not in packages(cat) or choice not in ("add", "source", "skip"):
+        if (
+            group not in gs
+            or pkg not in packages(group)
+            or choice not in ("add", "source", "skip")
+        ):
             self.send_error(400, "bad request")
             return
-        ok, msg = apply_decision(cat, pkg, choice)
+        ok, msg = apply_decision(group, pkg, choice)
         if ok:
             s = state()
             s["decisions"][pkg] = choice
@@ -377,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global SRC
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--src", default=str(SRC))
     args = ap.parse_args()
     SRC = Path(args.src)
