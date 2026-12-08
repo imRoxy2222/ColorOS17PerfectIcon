@@ -81,7 +81,8 @@ uv run python run.py path/to/icon.png
 | `nsd.png`                                 | 240×240           | `#0F0F0F` 底 + 暗色前景（模块未使用，可删） |
 
 `--install` 只复制 `recbg*`、`recfg*`、`rec_night*`，不会复制 `nsd.png`；
-它也不会修改 XML，复制后仍需按仓库流程登记：
+它也不会修改 XML，复制后仍需登记 `allApps.xml`（大图标再加 morph 白名单，
+`drawableMapping.xml` 由安装/开机脚本自动补齐）：
 
 ```bash
 python3 script/检查图标适配.py --assets --pkg <包名关键词>

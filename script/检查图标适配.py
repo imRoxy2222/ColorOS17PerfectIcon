@@ -2,8 +2,9 @@
 """检查 uxicons 图标目录是否已登记到各 XML 配置。
 
 用途：新增适配应用后，确认 my_product/media/theme/uxicons/hdpi 下的每个
-应用目录都写进了 allApps.xml、drawableMapping.xml；如果目录里提供了大图标
-素材，还应写进 morph_icons_whitelist.xml。
+应用目录都写进了 allApps.xml；如果目录里提供了大图标素材，还应写进
+morph_icons_whitelist.xml。drawableMapping.xml 由安装/开机脚本按已安装
+应用自动补齐，不需要手工登记。
 
 用法：
     python3 script/检查图标适配.py                 # 检查全部目录
@@ -28,7 +29,6 @@ NIGHT_FILL = THEME / "uxicons" / "night_fill.list"
 DEDUPE_LIST = ROOT / "dedupe.list"
 DEDUPE_BLOBS = ROOT / "dedupe_blobs"
 ALL_APPS = THEME / "allApps.xml"
-DRAWABLE = THEME / "drawableMapping.xml"
 MORPH = HDPI / "morph_icons_whitelist.xml"
 
 # 新增适配的最低素材要求：1×1 的亮色底板、亮色前景、暗色前景
@@ -159,14 +159,13 @@ def main():
     )
     args = parser.parse_args()
 
-    for path in (ALL_APPS, DRAWABLE, MORPH):
+    for path in (ALL_APPS, MORPH):
         if not path.is_file():
             raise SystemExit("缺少配置文件：%s" % path)
     if not HDPI.is_dir():
         raise SystemExit("缺少图标目录：%s" % HDPI)
 
     all_apps = load_packages(ALL_APPS, "icon")
-    drawable = load_packages(DRAWABLE, "item")
     whitelist = load_whitelist(MORPH)
     night_fill = load_night_fill(NIGHT_FILL)
     dedupe = load_dedupe(DEDUPE_LIST, DEDUPE_BLOBS)
@@ -189,9 +188,6 @@ def main():
 
         problems = []
         missing = covered_by(name, all_apps, "allApps.xml")
-        if missing:
-            problems.append(missing)
-        missing = covered_by(name, drawable, "drawableMapping.xml")
         if missing:
             problems.append(missing)
         if problems:
@@ -233,8 +229,8 @@ def main():
                 print("  - %s" % problem)
 
     print()
-    print("配置文件：allApps.xml %d 条，drawableMapping.xml %d 条，morph 白名单 %d 条，共享图标 %d 条"
-          % (len(all_apps), len(drawable), len(whitelist), len(dedupe)))
+    print("配置文件：allApps.xml %d 条，morph 白名单 %d 条，共享图标 %d 条"
+          % (len(all_apps), len(whitelist), len(dedupe)))
     print("检查目录：%d 个" % len(directories))
     print("结果：错误 %d 个，警告 %d 个" % (len(errors), len(warnings)))
     if warnings and not args.verbose and not args.strict:

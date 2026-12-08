@@ -58,7 +58,7 @@ ColorOS17PerfectIcon/
 │   └── 推送到手机.py            # 打包后通过 adb 推送到手机 Download
 ├── my_product/media/theme/     # 模块主体
 │   ├── allApps.xml             # 图标名 ↔ 包名 映射
-│   ├── drawableMapping.xml     # 参与重绘的包名清单
+│   ├── drawableMapping.xml     # 重绘包名清单，安装/开机时按已安装应用自动补齐
 │   ├── icon_version.xml        # uxicons 资源版本
 │   └── uxicons/
 │       ├── night_fill.list     # rec_night ← 同目录 recfg 的还原清单

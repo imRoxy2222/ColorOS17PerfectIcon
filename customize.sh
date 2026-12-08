@@ -41,6 +41,7 @@ if [ -d "$SOURCE_ICONS" ]; then
   # 先还原共享图标，fill_night_icons 才能拿到可能被去重的 recfg
   fill_dedupe_icons "$SOURCE_ICONS" "$DEDUPE_LIST" "$DEDUPE_BLOBS"
   fill_night_icons "$SOURCE_ICONS" "$NIGHT_FILL"
+  fill_drawable_mapping "$SOURCE_ICONS" "$PKG_LIST"
 fi
 
 if [ -d "$SOURCE_ICONS" ]; then

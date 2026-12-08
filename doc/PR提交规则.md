@@ -21,7 +21,7 @@
 
 ## 2. 提交粒度：一个 commit 只适配一个应用
 
-- **一个 commit 只能包含一个应用**的适配内容：该应用的图标目录（`recbg.png`、`recfg.png`、`rec_night.png` 等）以及对应的 `allApps.xml`、`drawableMapping.xml`（如涉及大图标还有 `morph_icons_whitelist.xml`）修改。
+- **一个 commit 只能包含一个应用**的适配内容：该应用的图标目录（`recbg.png`、`recfg.png`、`rec_night.png` 等）以及对应的 `allApps.xml`（如涉及大图标还有 `morph_icons_whitelist.xml`）修改。`drawableMapping.xml` 由安装/开机脚本自动补齐，不需要提交改动。
 - **一个 PR 可以包含多个 commit**，每个 commit 对应一个应用，便于逐个审查和回滚。
 - 不要把多个应用的图标、XML 修改混在同一个 commit 里。
 - 新增适配软件时，commit message 固定使用以下格式（冒号为英文冒号，后跟一个空格）：
@@ -96,7 +96,7 @@ python3 script/检查图标适配.py --pkg <包名关键词> --assets --strict -
 - [ ] 每个 commit 只包含一个应用
 - [ ] 已补齐 `recbg.png`、`recfg.png`、`rec_night.png`
 - [ ] `rec_night.png` 已提供；若前景需要变色，暗色下清晰可辨
-- [ ] 已写入 `allApps.xml` 和 `drawableMapping.xml`
+- [ ] 已写入 `allApps.xml`（`drawableMapping.xml` 由安装/开机脚本自动补齐）
 - [ ] 提供大图标素材时，已写入 `morph_icons_whitelist.xml`
 - [ ] `python3 script/检查图标适配.py --strict` 通过，无错误、无警告
 - [ ] `python3 script/检查图标适配.py --pkg <包名> --assets --strict -v` 通过

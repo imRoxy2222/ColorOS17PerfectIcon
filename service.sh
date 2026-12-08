@@ -27,6 +27,7 @@ extract_icons "$MODDIR/icons.zip" "$SOURCE_ICONS" incremental "$PKG_LIST"
 if [ "${_sync_extracted:-0}" -gt 0 ]; then
   fill_dedupe_icons "$SOURCE_ICONS" "$DEDUPE_LIST" "$DEDUPE_BLOBS"
   fill_night_icons "$SOURCE_ICONS" "$NIGHT_FILL"
+  fill_drawable_mapping "$SOURCE_ICONS" "$PKG_LIST"
 fi
 sync_icons "$SOURCE_ICONS" "/data/oplus/uxicons" incremental "$PKG_LIST"
 purge_removed_icons "$SOURCE_ICONS" "$REMOVED_LIST" "/data/oplus/uxicons"

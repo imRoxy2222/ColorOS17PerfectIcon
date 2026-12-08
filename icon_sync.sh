@@ -78,6 +78,87 @@ fill_night_icons() {
   return 0
 }
 
+# 按本机已安装应用补齐 drawableMapping.xml 里的 <item package="..."/>。
+# 新增适配只需放素材并登记 allApps.xml，不再需要手工维护本文件。
+# 用法：fill_drawable_mapping <图标源目录> <包名列表文件>
+fill_drawable_mapping() {
+  _dm_src=$1
+  _dm_pkgs=$2
+  _dm_xml=${_dm_src%/uxicons/hdpi}/drawableMapping.xml
+
+  [ -f "$_dm_xml" ] || {
+    _sync_msg "! 缺少图标映射清单：$_dm_xml"
+    return 0
+  }
+  [ -s "$_dm_pkgs" ] || return 0
+  grep -qF '</packageInfo>' "$_dm_xml" || {
+    _sync_msg "! 图标映射清单缺少 </packageInfo>：$_dm_xml"
+    return 0
+  }
+
+  _dm_root=${_dm_src%/my_product/media/theme/uxicons/hdpi}
+  [ "$_dm_root" = "$_dm_src" ] && _dm_root=${_dm_xml%/*}
+  _dm_tmpdir="$_dm_root/.drawableMapping.$$"
+  mkdir -p "$_dm_tmpdir" || return 0
+
+  # 1) 收集本机已安装、且确实有图标的包名
+  : > "$_dm_tmpdir/want"
+  while IFS= read -r _dm_pkg; do
+    [ -n "$_dm_pkg" ] || continue
+    _dm_hit=
+    [ -d "$_dm_src/$_dm_pkg" ] && _dm_hit=1
+    if [ -z "$_dm_hit" ]; then
+      for _dm_d in "$_dm_src/$_dm_pkg".* "$_dm_src/$_dm_pkg"#*; do
+        [ -d "$_dm_d" ] && { _dm_hit=1; break; }
+      done
+    fi
+    if [ -z "$_dm_hit" ]; then
+      for _dm_d in "$_dm_src"/*和*; do
+        [ -d "$_dm_d" ] || continue
+        case "${_dm_d##*/}" in
+          "$_dm_pkg"和*|*和"$_dm_pkg"|*和"$_dm_pkg"和*)
+            _dm_hit=1
+            break
+            ;;
+        esac
+      done
+    fi
+    [ -n "$_dm_hit" ] && printf '%s\n' "$_dm_pkg" >> "$_dm_tmpdir/want"
+  done < "$_dm_pkgs"
+
+  if [ -s "$_dm_tmpdir/want" ]; then
+    sort -u "$_dm_tmpdir/want" > "$_dm_tmpdir/want.u" \
+      && mv -f "$_dm_tmpdir/want.u" "$_dm_tmpdir/want"
+    # 2) 减去 XML 里已有的包名，得到真正需要追加的条目
+    sed -n 's/.*package="\([^"]*\)".*/\1/p' "$_dm_xml" | sort -u > "$_dm_tmpdir/have"
+    grep -F -x -v -f "$_dm_tmpdir/have" "$_dm_tmpdir/want" > "$_dm_tmpdir/add" 2>/dev/null
+  fi
+
+  if [ -s "$_dm_tmpdir/add" ]; then
+    # 3) 在 </packageInfo> 前插入，完成后写回原文件（保留 inode 与权限）
+    _dm_n=0
+    _dm_done=0
+    while IFS= read -r _dm_line || [ -n "$_dm_line" ]; do
+      case "$_dm_line" in
+        *"</packageInfo>"*)
+          if [ "$_dm_done" = 0 ]; then
+            while IFS= read -r _dm_pkg; do
+              printf '    <item package="%s"/>\n' "$_dm_pkg"
+              _dm_n=$((_dm_n + 1))
+            done < "$_dm_tmpdir/add"
+            _dm_done=1
+          fi
+          ;;
+      esac
+      printf '%s\n' "$_dm_line"
+    done < "$_dm_xml" > "$_dm_tmpdir/new" && cat "$_dm_tmpdir/new" > "$_dm_xml"
+    [ "$_dm_n" -gt 0 ] && _sync_msg "- 已按需补充图标映射 $_dm_n 个"
+  fi
+
+  rm -rf "$_dm_tmpdir"
+  return 0
+}
+
 # 仓库把逐字节相同的图标收敛到了 dedupe_blobs/，这里按清单复制回各应用目录。
 # 只处理目标目录已存在的应用（解压阶段已按已安装应用过滤）。
 fill_dedupe_icons() {

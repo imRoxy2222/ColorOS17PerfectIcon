@@ -29,7 +29,6 @@ REPO = Path(__file__).resolve().parent.parent
 UX = REPO / "my_product/media/theme/uxicons/hdpi"
 THEME = REPO / "my_product/media/theme"
 ALL_APPS = THEME / "allApps.xml"
-DRAWABLE = THEME / "drawableMapping.xml"
 NIGHT_FILL = THEME / "uxicons/night_fill.list"
 DEDUPE_LIST = REPO / "dedupe.list"
 BLOBS = REPO / "dedupe_blobs"
@@ -323,9 +322,6 @@ def apply_decision(group, pkg, choice):
         f'    <icon name="{pkg}" package="{pkg}"/>',
         "</iconinfo>",
     )
-    changed |= ensure_entry(
-        DRAWABLE, f'package="{pkg}"', f'    <item package="{pkg}"/>', "</packageInfo>"
-    )
 
     strip_list_entries(pkg)
 
@@ -350,7 +346,6 @@ def apply_decision(group, pkg, choice):
                 "-f",
                 str(dst),
                 str(ALL_APPS),
-                str(DRAWABLE),
                 str(NIGHT_FILL),
                 str(DEDUPE_LIST),
             )
