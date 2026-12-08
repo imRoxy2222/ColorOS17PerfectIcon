@@ -11,12 +11,16 @@
 """
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import mimetypes
 import os
 import subprocess
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
@@ -136,9 +140,15 @@ def md5(path):
 
 
 def same_as_repo(group, pkg):
-    """仓库已有该应用，且三件套与本次素材逐字节一致时，视为已处理。"""
+    """仓库已有该应用，且三件套与本次素材逐字节一致时，视为已处理。
+
+    只认已提交进 HEAD 的素材：未提交的残留目录不参与自动跳过。
+    """
     repo = UX / pkg
     if not repo.is_dir():
+        return False
+    rel = f"my_product/media/theme/uxicons/hdpi/{pkg}"
+    if not run(["git", "ls-tree", "-r", "--name-only", "HEAD", "--", rel])[1].strip():
         return False
     src = group_dir(group) / pkg
     for n in CORE:
@@ -151,7 +161,100 @@ def same_as_repo(group, pkg):
 
 def run(cmd):
     r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    out = (r.stdout or "") + (r.stderr or "")
+    try:
+        with open("/tmp/icon_review.log", "a", encoding="utf-8") as f:
+            f.write(f"$ {' '.join(cmd)}\n[exit {r.returncode}]\n{out}\n\n")
+    except OSError:
+        pass
+    return r.returncode, out
+
+
+GIT_LOCK = threading.Lock()
+INDEX_LOCK = REPO / ".git/index.lock"
+
+
+def lock_holders():
+    """找出仍占用 .git/index.lock 的进程。"""
+    pids = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        fd_dir = f"/proc/{pid}/fd"
+        try:
+            for fd in os.listdir(fd_dir):
+                try:
+                    target = os.readlink(f"{fd_dir}/{fd}")
+                except OSError:
+                    continue
+                if target.endswith(".git/index.lock"):
+                    pids.append(int(pid))
+                    break
+        except OSError:
+            continue
+    return pids
+
+
+def clear_stale_lock(min_age=3.0):
+    """清理无进程占用且超过指定时间的 index.lock（crash 残留）。"""
+    if not INDEX_LOCK.exists():
+        return False
+    try:
+        age = time.time() - INDEX_LOCK.stat().st_mtime
+    except OSError:
+        return False
+    if age < min_age or lock_holders():
+        return False
+    try:
+        INDEX_LOCK.unlink()
+    except OSError:
+        return False
+    try:
+        with open("/tmp/icon_review.log", "a", encoding="utf-8") as f:
+            f.write(f"[清理残留锁] {INDEX_LOCK}\n")
+    except OSError:
+        pass
+    return True
+
+
+def git(*args, retries=12):
+    code, out = 1, ""
+    for attempt in range(retries):
+        if args and args[0] in ("add", "commit"):
+            clear_stale_lock(3.0)
+        code, out = run(["git", *args])
+        if code == 0:
+            return code, out
+        if "index.lock" in out and "File exists" in out:
+            if clear_stale_lock(0.0):
+                continue
+            time.sleep(0.5)
+            continue
+        return code, out
+    return code, out
+
+
+@contextlib.contextmanager
+def repo_lock(timeout=20.0):
+    """跨进程文件锁：多个审核实例同时操作仓库时串行化 git。"""
+    f = open("/tmp/icon_review_git.lock", "w")
+    end = time.time() + timeout
+    try:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() > end:
+                    raise RuntimeError("等待其它审核实例的 git 操作超时")
+                time.sleep(0.2)
+        yield
+    finally:
+        try:
+            fcntl.flock(f, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        f.close()
 
 
 def strip_list_entries(pkg):
@@ -167,7 +270,7 @@ def strip_list_entries(pkg):
 def ensure_entry(path, needle, newline, closing):
     text = path.read_text(encoding="utf-8")
     if needle in text:
-        return
+        return False
     lines = text.splitlines()
     out = []
     for line in lines:
@@ -175,6 +278,7 @@ def ensure_entry(path, needle, newline, closing):
             out.append(newline)
         out.append(line)
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return True
 
 
 def apply_decision(group, pkg, choice):
@@ -186,19 +290,25 @@ def apply_decision(group, pkg, choice):
     src_dir = group_dir(group) / pkg
     dst = UX / pkg
     dst.mkdir(parents=True, exist_ok=True)
+    changed = False
     for n in CORE:
         src_file = src_dir / n
         if not src_file.exists():
             return False, f"源文件缺失：{src_file}"
-        (dst / n).write_bytes(src_file.read_bytes())
+        new = src_file.read_bytes()
+        target = dst / n
+        old = target.read_bytes() if target.exists() else None
+        target.write_bytes(new)
+        if new != old:
+            changed = True
 
-    ensure_entry(
+    changed |= ensure_entry(
         ALL_APPS,
         f'package="{pkg}"',
         f'    <icon name="{pkg}" package="{pkg}"/>',
         "</iconinfo>",
     )
-    ensure_entry(
+    changed |= ensure_entry(
         DRAWABLE, f'package="{pkg}"', f'    <item package="{pkg}"/>', "</packageInfo>"
     )
 
@@ -213,19 +323,39 @@ def apply_decision(group, pkg, choice):
     if code != 0:
         return False, "校验未通过：\n" + out
 
-    run(["git", "add", "-A"])
-    code, diff = run(["git", "diff", "--cached", "--quiet"])
-    if code != 0:
+    with GIT_LOCK, repo_lock():
+        _, head_before = git("rev-parse", "HEAD")
+        code, out = git("add", "-A", "--", "my_product", "dedupe.list", "dedupe_blobs")
+        if code != 0:
+            return False, "git add 失败：\n" + out
+        code, _ = git("diff", "--cached", "--quiet")
+        if code == 0:
+            git(
+                "add",
+                "-f",
+                str(dst),
+                str(ALL_APPS),
+                str(DRAWABLE),
+                str(NIGHT_FILL),
+                str(DEDUPE_LIST),
+            )
+            code, _ = git("diff", "--cached", "--quiet")
+        if code == 0:
+            if not changed:
+                return True, "素材无变化，未提交"
+            return False, "检测到素材变更但未能暂存，已取消本次提交（详见 /log）"
         msg = (
             f"feat: 适配{name}({pkg})"
             if not is_existing
             else f"feat: 更新{name}({pkg})图标素材"
         )
-        code, out = run(["git", "commit", "-q", "-m", msg])
+        code, out = git("commit", "-m", msg)
         if code != 0:
             return False, "提交失败：\n" + out
+        _, head_after = git("rev-parse", "HEAD")
+        if head_after.strip() == head_before.strip():
+            return False, "提交后 HEAD 未变化：\n" + out
         return True, msg
-    return True, "素材无变化，未提交"
 
 
 def icon_name(group, pkg):
@@ -376,6 +506,20 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/quit":
             self.send_html("已停止")
             os._exit(0)
+        if parsed.path == "/log":
+            try:
+                data = Path("/tmp/icon_review.log").read_text(encoding="utf-8")
+            except OSError:
+                data = "暂无日志"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(data.encode())
+            return
+        if parsed.path == "/unlock":
+            removed = clear_stale_lock(0.0)
+            self.send_html("已清理 index.lock" if removed else "未清理（无锁或仍被占用）")
+            return
         if parsed.path == "/img":
             q = parse_qs(parsed.query)
             gs = groups()
@@ -471,6 +615,7 @@ def main():
     ap.add_argument("--src", default=str(SRC))
     args = ap.parse_args()
     SRC = Path(args.src)
+    clear_stale_lock(1.0)
     srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     print(f"素材目录: {SRC}")
     print(f"预览地址: http://localhost:{args.port}")
