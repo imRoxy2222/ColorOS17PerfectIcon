@@ -139,6 +139,21 @@ def md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
+def src_fp(group, pkg):
+    """本次素材三件套的指纹：素材变化后旧决定自动失效，重新进入审核。"""
+    base = group_dir(group) / pkg
+    h = hashlib.md5()
+    for n in CORE:
+        p = base / n
+        h.update(md5(p).encode() if p.exists() else b"missing")
+    return h.hexdigest()
+
+
+def is_decided(decisions, group, pkg):
+    d = decisions.get(pkg)
+    return isinstance(d, dict) and d.get("fp") == src_fp(group, pkg)
+
+
 def same_as_repo(group, pkg):
     """仓库已有该应用，且三件套与本次素材逐字节一致时，视为已处理。
 
@@ -555,11 +570,12 @@ class Handler(BaseHTTPRequestHandler):
         auto = 0
         while i < len(items):
             g, p = items[i]
-            if p in decisions:
+            if is_decided(decisions, g, p):
                 i += 1
                 continue
+            decisions.pop(p, None)
             if same_as_repo(g, p):
-                decisions[p] = "same"
+                decisions[p] = {"choice": "same", "fp": src_fp(g, p)}
                 auto += 1
                 i += 1
                 continue
@@ -572,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"<h2>全部审核完成（素材目录：{SRC}）</h2></div>"
             )
             return
-        done = sum(1 for _, p in items if p in decisions)
+        done = sum(1 for g, p in items if is_decided(decisions, g, p))
         group, pkg = items[i]
         self.send_html(page(group, pkg, i + 1, len(items), done))
 
@@ -596,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
         ok, msg = apply_decision(group, pkg, choice)
         if ok:
             s = state()
-            s["decisions"][pkg] = choice
+            s["decisions"][pkg] = {"choice": choice, "fp": src_fp(group, pkg)}
             save_state(s)
             self.send_response(200)
             self.send_header("Content-Length", str(len(msg.encode())))
