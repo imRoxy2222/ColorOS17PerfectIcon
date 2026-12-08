@@ -187,6 +187,14 @@ def _download_model(target: Path, verbose: bool = False) -> bool:
     return False
 
 
+def ensure_model(model: str | None = None, verbose: bool = False) -> Path:
+    """解析别名并确保权重已下载/校验，返回本地路径。"""
+    path = resolve_model_path(model)
+    if not path.is_file():
+        _download_model(path, verbose)
+    return path
+
+
 def _preferred_providers(ort) -> list[str]:
     """有 GPU/加速 provider 时优先使用，最后兜底 CPU。"""
     available = set(ort.get_available_providers())
@@ -198,10 +206,12 @@ def _preferred_providers(ort) -> list[str]:
 class SaliencyEngine:
     """惰性加载的显著性推理器。线程内共享 session。"""
 
-    def __init__(self, model_path: str | None = None, verbose: bool = False):
+    def __init__(self, model_path: str | None = None, verbose: bool = False,
+                 intra_threads: int = 4):
         self.model_path = resolve_model_path(model_path)
         self.spec = spec_for_path(self.model_path)
         self.verbose = verbose
+        self.intra_threads = max(1, int(intra_threads))
         self._session = None
         self._input_name = None
         self._output_name = None
@@ -235,7 +245,7 @@ class SaliencyEngine:
                               "（可设置 ICONFORGE_U2NET_MODEL 或 ICONFORGE_U2NET_URL）")
                     return None
             opts = ort.SessionOptions()
-            opts.intra_op_num_threads = max(1, min(4, os.cpu_count() or 1))
+            opts.intra_op_num_threads = self.intra_threads
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
             last_error = None
             for providers in (_preferred_providers(ort), ["CPUExecutionProvider"]):

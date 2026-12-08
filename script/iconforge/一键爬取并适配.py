@@ -33,8 +33,8 @@ sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import 自动爬取排行榜应用图标 as crawler  # noqa: E402
-from iconforge.pipeline import collect_targets, process_icon  # noqa: E402
-from iconforge.saliency import SaliencyEngine  # noqa: E402
+from iconforge.batch import run_batch  # noqa: E402
+from iconforge.pipeline import collect_targets  # noqa: E402
 
 THEME_HDPI = REPO / "my_product" / "media" / "theme" / "uxicons" / "hdpi"
 INSTALL_GLOBS = ("recbg*.png", "recfg*.png", "rec_night*.png")
@@ -74,6 +74,8 @@ def main(argv=None) -> int:
     parser.add_argument("--model", default=None,
                         help="模型别名 isnet/birefnet-lite/u2net/u2netp "
                              "或 ONNX 路径（默认 isnet，自动下载）")
+    parser.add_argument("--jobs", type=int, default=0,
+                        help="并行进程数，0=自动（GPU 默认 3，CPU 默认最多 8）")
     parser.add_argument("--dry-run", action="store_true", help="只分析，不写素材")
     parser.add_argument("--quiet", action="store_true", help="只输出错误")
     args = parser.parse_args(argv)
@@ -97,30 +99,20 @@ def main(argv=None) -> int:
         print("没有找到可处理的 icon.* 图片", file=sys.stderr)
         return 1
 
-    use_saliency = not args.no_saliency
-    engine = SaliencyEngine(args.model, verbose=not args.quiet) if use_saliency else None
+    ok, failed, succeeded = run_batch(
+        targets, model=args.model, use_saliency=not args.no_saliency,
+        jobs=args.jobs, dry_run=args.dry_run, quiet=args.quiet,
+        debug_mask=args.debug_mask,
+    )
 
-    failed = 0
-    app_dirs = []
-    for index, path in enumerate(targets, 1):
-        if not args.quiet:
-            print(f"[{index}/{len(targets)}] 处理 {path}")
-        try:
-            process_icon(path, dry_run=args.dry_run, quiet=args.quiet,
-                         engine=engine, use_saliency=use_saliency,
-                         debug_mask=args.debug_mask)
-            app_dirs.append(Path(path).parent)
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"[失败] {path}: {e}", file=sys.stderr)
-
-    if args.install and not args.dry_run and app_dirs:
+    if args.install and not args.dry_run and succeeded:
+        app_dirs = [Path(p).parent for p in succeeded]
         print(f"复制素材到 {THEME_HDPI}")
         count = install_assets(app_dirs)
         print(f"已安装 {count} 个应用；别忘了运行"
               " python3 script/检查图标适配.py 检查 XML 登记。")
 
-    print(f"完成：成功 {len(targets) - failed}，失败 {failed}")
+    print(f"完成：成功 {ok}，失败 {failed}")
     return 1 if failed else 0
 
 

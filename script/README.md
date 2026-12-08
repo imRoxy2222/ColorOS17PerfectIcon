@@ -148,6 +148,20 @@ bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/crawl_out/OPPO
   `gpu.sh` 会把 `site-packages/nvidia/*/lib` 加入 `LD_LIBRARY_PATH`。
 - 没有 N 卡时继续用 `uv run`，保持 CPU 推理。
 
+### 并行处理
+
+默认 `--jobs 0` 自动并行：检测到 CUDA 时启动 3 个进程（每个约 400MB 显存），
+纯 CPU 时最多 8 个。进程池会各自加载一次模型，适合成百上千个图标的批量处理。
+
+```bash
+# 显式指定进程数
+uv run python 一键爬取并适配.py --jobs 6 --adapt-only /tmp/oppo_icons
+```
+
+- 5000 级图标实测：顺序约 45 分钟，3 进程约 15–25 分钟；
+- 单张图标想保持顺序处理，用 `--jobs 1`；
+- GPU 显存紧张时降低 `--jobs`（实测 4 路接近 6GB 上限且不再提速）。
+
 ### 常用参数
 
 | 参数                  | 作用                                                   |
@@ -157,6 +171,7 @@ bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/crawl_out/OPPO
 | `--install`           | 复制素材到模块图标目录                                 |
 | `--no-saliency`       | 关闭显著性模型，仅用启发式                             |
 | `--model`             | 模型别名 isnet/birefnet-lite/u2net/u2netp 或 ONNX 路径 |
+| `--jobs`              | 并行进程数，0=自动（GPU 默认 3，CPU 最多 8）           |
 | `--debug-mask`        | 额外输出 debug_mask.png 供排查                         |
 | `--dry-run`           | 只分析，不写文件                                       |
 | `--quiet`             | 只输出错误                                             |

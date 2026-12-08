@@ -11,8 +11,8 @@
 import argparse
 import sys
 
-from .pipeline import collect_targets, process_icon
-from .saliency import SaliencyEngine
+from .batch import run_batch
+from .pipeline import collect_targets
 
 
 def main(argv=None) -> int:
@@ -30,6 +30,8 @@ def main(argv=None) -> int:
     parser.add_argument("--model", default=None,
                         help="模型别名 isnet/birefnet-lite/u2net/u2netp "
                              "或 ONNX 路径（默认 isnet，自动下载）")
+    parser.add_argument("--jobs", type=int, default=0,
+                        help="并行进程数，0=自动（GPU 默认 3，CPU 默认最多 8）")
     ns = parser.parse_args(argv)
 
     targets = collect_targets(ns.paths)
@@ -37,20 +39,11 @@ def main(argv=None) -> int:
         print("没有找到可处理的 icon.png", file=sys.stderr)
         return 1
 
-    use_saliency = not ns.no_saliency
-    engine = SaliencyEngine(ns.model, verbose=not ns.quiet) if use_saliency else None
-
-    failed = 0
-    for path in targets:
-        try:
-            if not ns.quiet:
-                print(f"处理 {path}")
-            process_icon(path, dry_run=ns.dry_run, quiet=ns.quiet,
-                         engine=engine, use_saliency=use_saliency,
-                         debug_mask=ns.debug_mask)
-        except Exception as e:  # noqa: BLE001
-            failed += 1
-            print(f"[失败] {path}: {e}", file=sys.stderr)
+    _, failed, _ = run_batch(
+        targets, model=ns.model, use_saliency=not ns.no_saliency,
+        jobs=ns.jobs, dry_run=ns.dry_run, quiet=ns.quiet,
+        debug_mask=ns.debug_mask,
+    )
     return 1 if failed else 0
 
 

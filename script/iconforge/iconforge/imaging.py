@@ -30,7 +30,7 @@ def resize_rgba_premultiplied(rgba: np.ndarray, w: int, h: int,
 
 def save_png(rgba: np.ndarray, path: str) -> None:
     Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA").save(
-        path, "PNG", optimize=True
+        path, "PNG", compress_level=3
     )
 
 
