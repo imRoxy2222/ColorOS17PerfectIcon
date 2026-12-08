@@ -369,6 +369,73 @@ download_file() {
   done
 }
 
+# 通用下载询问：音量上 = 下载，音量下 = 跳过，超时按默认值
+# $1: 默认值 yes|no   $2: 临时文件路径   $3: 超时秒数（默认 10）
+# 返回 0 = 下载，1 = 跳过
+ask_download() {
+  _ak_def=$1
+  _ak_out=$2
+  _ak_to=${3:-10}
+  if ! command -v getevent >/dev/null 2>&1; then
+    [ "$_ak_def" = yes ]
+    return
+  fi
+
+  rm -f "$_ak_out"
+  (
+    _ak_i=0
+    while [ "$_ak_i" -lt 30 ]; do
+      _ak_ev=$(getevent -qlc 1 2>/dev/null)
+      case "$_ak_ev" in
+        *KEY_VOLUMEUP*DOWN*)   printf '1\n' > "$_ak_out"; break ;;
+        *KEY_VOLUMEDOWN*DOWN*) printf '0\n' > "$_ak_out"; break ;;
+      esac
+      _ak_i=$((_ak_i + 1))
+    done
+  ) &
+  _ak_pid=$!
+  _ak_wait=0
+  while [ "$_ak_wait" -lt "$_ak_to" ] && [ ! -f "$_ak_out" ]; do
+    sleep 1
+    _ak_wait=$((_ak_wait + 1))
+  done
+  kill "$_ak_pid" 2>/dev/null
+  wait "$_ak_pid" 2>/dev/null
+  _ak_v=$(cat "$_ak_out" 2>/dev/null)
+  rm -f "$_ak_out"
+
+  case "$_ak_v" in
+    1) return 0 ;;
+    0) return 1 ;;
+    *) [ "$_ak_def" = yes ] ;;
+  esac
+}
+
+# 读取 /data/adb/ColorOSPerfectIcon.conf 中的开关；只输出 0/1，没有配置时输出空
+# $1: 键名（ICONS / MORPH）
+conf_choice() {
+  _cc_f=/data/adb/ColorOSPerfectIcon.conf
+  [ -f "$_cc_f" ] || { printf '\n'; return 0; }
+  sed -n "s/^$1=//p" "$_cc_f" | head -n 1 | tr -d ' \r\n'
+}
+
+# 选「不要异形」时清掉设备上已同步的异形文件；只作用于目标根目录下的应用子目录
+purge_morph_icons() {
+  _pg_dst=$1
+  [ -d "$_pg_dst" ] || return 0
+  _pg_n=0
+  for _pg_d in "$_pg_dst"/*; do
+    [ -d "$_pg_d" ] || continue
+    for _pg_f in "$_pg_d"/*_1x2.png "$_pg_d"/*_2x1.png "$_pg_d"/*_2x2.png; do
+      [ -f "$_pg_f" ] || continue
+      rm -f "$_pg_f" && _pg_n=$((_pg_n + 1))
+    done
+  done
+  rm -f "$_pg_dst/morph_icons_whitelist.xml"
+  [ "$_pg_n" -gt 0 ] && _sync_msg "- 已清理异形图标 $_pg_n 个"
+  return 0
+}
+
 # 解析包名列表：优先使用调用方缓存的列表文件；否则自己取（incremental 重试等待 pm 就绪）
 # 结果：_pkgfile 为列表文件，_own_pkgfile=1 表示需要调用方负责清理
 _sync_resolve_pkgs() {

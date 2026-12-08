@@ -81,13 +81,15 @@ jobs:
           CODE=$(git rev-list --count HEAD)
           OUT="ColorOS17PerfectIcon_${CODE}_apps${{ steps.adapted.outputs.count }}.zip"
           PAYLOAD="ColorOSPerfectIcon-icons.bin"
-          ARGS=(--split --payload "$PAYLOAD" -o "$OUT")
+          MORPH_PAYLOAD="ColorOSPerfectIcon-morph.bin"
+          ARGS=(--split --payload "$PAYLOAD" --morph-payload "$MORPH_PAYLOAD" -o "$OUT")
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             ARGS+=(--tag "$GITHUB_REF_NAME")
           fi
           python3 script/打包成magisk模块.py -q "${ARGS[@]}"
           echo "name=$OUT" >> "$GITHUB_OUTPUT"
           echo "payload=$PAYLOAD" >> "$GITHUB_OUTPUT"
+          echo "morph=$MORPH_PAYLOAD" >> "$GITHUB_OUTPUT"
 
       - name: 生成 update.json
         run: |
@@ -117,6 +119,7 @@ jobs:
           path: |
             ${{ steps.module.outputs.name }}
             ${{ steps.module.outputs.payload }}
+            ${{ steps.module.outputs.morph }}
             update.json
 
       - name: 生成 Release 说明
@@ -148,9 +151,15 @@ jobs:
           commits = []
           for line in raw.splitlines():
               sha, _, subject = line.partition("\t")
-              commits.append(f"- {subject} (`{sha}`)")
+              commits.append(f"- {subject} ([{sha}](https://github.com/{repo}/commit/{sha}))")
 
-          lines = [f"## 更新内容（共 {len(commits)} 条提交）"]
+          lines = [
+              f"## 更新内容（共 {len(commits)} 条提交）",
+              "",
+              "> 主图标库（约 111 MB）默认下载；异形图标（1x2/2x1/2x2，约 57 MB）默认不下载。"
+              "刷入时均可用音量键选择（音量上 = 下载，音量下 = 跳过）。",
+              "",
+          ]
           if commits:
               lines += commits[:limit]
           else:
@@ -187,5 +196,6 @@ jobs:
           files: |
             ${{ steps.module.outputs.name }}
             ${{ steps.module.outputs.payload }}
+            ${{ steps.module.outputs.morph }}
             update.json
             release_notes.md

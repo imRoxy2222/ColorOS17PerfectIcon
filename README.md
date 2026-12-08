@@ -77,9 +77,16 @@ ColorOS17PerfectIcon/
 在 Magisk / KernelSU 里刷入后重启。首次安装约 1-5 分钟，安装脚本只把**手机上已安装应用**
 的图标复制到 `/data/oplus/uxicons/`，开机时会再增量同步一次。
 
-> 为满足 KernelSU Modules 的 100 MiB 限制，模块 zip 约 40 MB，图标素材（约 136 MB）
-> 在**安装时**从同版本 Release 的 `ColorOSPerfectIcon-icons.bin` 下载并校验 sha256，
-> 所以安装过程需要联网。本模块也已上架 KernelSU Modules 仓库，可直接在 KernelSU 管理器中安装。
+> 为满足 KernelSU Modules 的 100 MiB 限制，模块 zip 约 40 MB，图标素材在**安装时**从同版本
+> Release 下载并校验 sha256，所以安装过程需要联网：
+>
+> - 主图标库 `ColorOSPerfectIcon-icons.bin`（约 111 MB）：**默认下载**，选「跳过」则不装任何素材，
+>   沿用手机上已有的 `/data/oplus/uxicons`；
+> - 异形图标库 `ColorOSPerfectIcon-morph.bin`（约 57 MB，1x2/2x1/2x2 大图标与变形白名单）：**默认跳过**。
+>
+> 两段询问都用音量键：**音量上 = 下载，音量下 = 跳过**，10 秒无操作按各自默认值处理。
+> 也可以事先在 `/data/adb/ColorOSPerfectIcon.conf` 写入 `ICONS=0|1`、`MORPH=0|1` 跳过对应询问。
+> 本模块也已上架 KernelSU Modules 仓库，可直接在 KernelSU 管理器中安装。
 
 - 覆盖安装即可升级，无需先卸载；`removed.list` 中的旧适配会在安装/开机时清理。
 - `uxicons.zip` 是卸载备份，不要删除；卸载模块时会用它重置 `/data/oplus/uxicons`。

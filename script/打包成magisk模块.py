@@ -37,6 +37,12 @@ ROOT = Path(__file__).resolve().parent.parent
 ICON_ROOT = ROOT / "my_product" / "media" / "theme" / "uxicons" / "hdpi"
 ICON_ARCHIVE_NAME = "icons.zip"
 
+# 异形图标（1x2/2x1/2x2 大图标）单独归档，安装时由用户决定是否下载
+MORPH_ARCHIVE_NAME = "icons-morph.zip"
+MORPH_DEDUPE_LIST = "morph_dedupe.list"
+MORPH_SUFFIXES = ("_1x2", "_2x1", "_2x2")
+MORPH_WHITELIST = "morph_icons_whitelist.xml"
+
 # 图标归档外置时，安装脚本从这里下载；tag 为空则使用 latest
 RELEASE_BASE = "https://github.com/imRoxy2222/ColorOS17PerfectIcon/releases"
 
@@ -123,13 +129,47 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_payload_conf(asset_name: str, digest: str, tag: str | None) -> bytes:
+def build_payload_conf(
+    asset_name: str,
+    digest: str,
+    tag: str | None,
+    morph_asset: str | None = None,
+    morph_digest: str | None = None,
+) -> bytes:
     """生成安装脚本读取的图标下载地址与校验值。"""
-    if tag:
-        url = f"{RELEASE_BASE}/download/{tag}/{asset_name}"
-    else:
-        url = f"{RELEASE_BASE}/latest/download/{asset_name}"
-    return f"ICONS_URL={url}\nICONS_SHA256={digest}\n".encode("utf-8")
+    def url_of(name: str) -> str:
+        if tag:
+            return f"{RELEASE_BASE}/download/{tag}/{name}"
+        return f"{RELEASE_BASE}/latest/download/{name}"
+
+    lines = [f"ICONS_URL={url_of(asset_name)}", f"ICONS_SHA256={digest}"]
+    if morph_asset and morph_digest:
+        lines += [f"MORPH_URL={url_of(morph_asset)}", f"MORPH_SHA256={morph_digest}"]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def is_morph(rel: Path) -> bool:
+    """异形素材判定：尺寸后缀，外加变形白名单本身。"""
+    if rel.as_posix() == MORPH_WHITELIST:
+        return True
+    return rel.stem.endswith(MORPH_SUFFIXES)
+
+
+def partition_dedupe(text: str) -> tuple[bytes, bytes]:
+    """把 dedupe.list 按异形/非异形拆成两份，安装时分别补回。"""
+    base: list[str] = []
+    morph: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        rel = Path(stripped.split()[0])
+        (morph if is_morph(rel) else base).append(stripped)
+
+    def dump(items: list[str]) -> bytes:
+        return ("".join(f"{item}\n" for item in items)).encode("utf-8")
+
+    return dump(base), dump(morph)
 
 
 def iter_files(exclude_paths: set[Path]):
@@ -196,6 +236,7 @@ def build(
     quiet: bool = False,
     split: bool = False,
     payload: Path | None = None,
+    morph_payload: Path | None = None,
     tag: str | None = None,
 ) -> Path:
     missing = [f for f in REQUIRED_FILES if not (ROOT / f).is_file()]
@@ -215,28 +256,51 @@ def build(
         payload = output.parent / f"{module_id}-{built_version}-icons.bin"
     else:
         payload = payload.resolve()
+    if morph_payload is None:
+        morph_payload = payload.parent / f"{module_id}-morph{payload.suffix}"
+    else:
+        morph_payload = morph_payload.resolve()
 
     removed = clean_dist(output)
     if output.exists():
         output.unlink()
-    exclude_paths = {output, ROOT / Path(__file__).name, payload}
+    exclude_paths = {output, ROOT / Path(__file__).name, payload, morph_payload}
 
     files = list(iter_files(exclude_paths))
     icon_files = collect_icon_files()
+    base_icons = [p for p in icon_files if not is_morph(p.relative_to(ICON_ROOT))]
+    morph_icons = [p for p in icon_files if is_morph(p.relative_to(ICON_ROOT))]
     total_size = 0
     icon_archive_size = 0
+    morph_archive_size = 0
 
     with tempfile.TemporaryDirectory(dir=output.parent) as tmpdir:
         icon_archive = Path(tmpdir) / ICON_ARCHIVE_NAME
-        write_icon_archive(icon_archive, icon_files)
+        write_icon_archive(icon_archive, base_icons)
         icon_archive_size = icon_archive.stat().st_size
 
+        morph_archive = Path(tmpdir) / MORPH_ARCHIVE_NAME
+        if morph_icons:
+            write_icon_archive(morph_archive, morph_icons)
+            morph_archive_size = morph_archive.stat().st_size
+
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            # 没有入模的额外条目（异形去重清单在 dedupe.list 分流后补写）
+            pending: list[tuple[str, bytes]] = []
+
             for path, rel in files:
                 data = path.read_bytes()
                 arcname = rel.as_posix()
                 if arcname == "module.prop" and commit_count is not None:
                     data = apply_commit_version(data, commit_count)
+
+                # 去重清单按异形/非异形分流，异形包没装时不会被补回
+                if arcname == "dedupe.list" and morph_icons:
+                    base_list, morph_list = partition_dedupe(data.decode("utf-8"))
+                    data = base_list
+                    if morph_list:
+                        pending.append((MORPH_DEDUPE_LIST, morph_list))
+
                 total_size += len(data)
 
                 info = zipfile.ZipInfo(arcname)
@@ -249,9 +313,25 @@ def build(
                 if not quiet:
                     print(f"  + {arcname}")
 
-            if icon_files and split:
+            for name, data in pending:
+                info = zipfile.ZipInfo(name)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.date_time = time.localtime()[:6]
+                info.external_attr = (0o100000 | 0o644) << 16
+                zf.writestr(info, data, compresslevel=9)
+                total_size += len(data)
+                if not quiet:
+                    print(f"  + {name}（异形去重清单）")
+
+            if base_icons and split:
                 # 模块 zip 不内嵌图标，只写入下载地址与校验值
-                conf = build_payload_conf(payload.name, sha256_file(icon_archive), tag)
+                conf = build_payload_conf(
+                    payload.name,
+                    sha256_file(icon_archive),
+                    tag,
+                    morph_payload.name if morph_icons else None,
+                    sha256_file(morph_archive) if morph_icons else None,
+                )
                 info = zipfile.ZipInfo("payload.conf")
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.date_time = time.localtime()[:6]
@@ -260,30 +340,43 @@ def build(
                 total_size += len(conf)
                 if not quiet:
                     print("  + payload.conf（图标下载地址）")
-            elif icon_files:
+            else:
                 # 内部归档已是不压缩数据，外层也用 STORE，避免白耗 CPU 和解压时间
-                zf.write(icon_archive, arcname=ICON_ARCHIVE_NAME, compress_type=zipfile.ZIP_STORED)
-                total_size += icon_archive_size
-                if not quiet:
-                    print(f"  + {ICON_ARCHIVE_NAME}（{len(icon_files)} 个图标文件）")
+                if base_icons:
+                    zf.write(icon_archive, arcname=ICON_ARCHIVE_NAME, compress_type=zipfile.ZIP_STORED)
+                    total_size += icon_archive_size
+                    if not quiet:
+                        print(f"  + {ICON_ARCHIVE_NAME}（{len(base_icons)} 个图标文件）")
+                if morph_icons:
+                    zf.write(morph_archive, arcname=MORPH_ARCHIVE_NAME, compress_type=zipfile.ZIP_STORED)
+                    total_size += morph_archive_size
+                    if not quiet:
+                        print(f"  + {MORPH_ARCHIVE_NAME}（{len(morph_icons)} 个异形图标文件）")
 
-        if icon_files and split:
+        if base_icons and split:
             payload.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(icon_archive, payload)
+            if morph_icons:
+                morph_payload.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(morph_archive, morph_payload)
 
     if not quiet:
         excluded = sorted(EXCLUDE_DIRS & {p.name for p in ROOT.iterdir() if p.is_dir()})
         print()
         print(f"系统      : {sys.platform}")
         print(f"模块      : {module_id} {commit_count if commit_count is not None else version}")
-        print(f"文件数量  : {len(files)}（另有 {len(icon_files)} 个图标）")
+        print(f"文件数量  : {len(files)}（另有 {len(base_icons)} 个图标、{len(morph_icons)} 个异形图标）")
         print(f"原始大小  : {total_size / 1024 / 1024:.2f} MiB")
         print(f"压缩后    : {output.stat().st_size / 1024 / 1024:.2f} MiB")
         print(f"输出      : {output}")
-        if split and icon_files:
+        if split and base_icons:
             print(f"图标归档  : {payload}（{icon_archive_size / 1024 / 1024:.2f} MiB，安装时下载）")
-        elif icon_files:
+            if morph_icons:
+                print(f"异形归档  : {morph_payload}（{morph_archive_size / 1024 / 1024:.2f} MiB，安装时可选下载）")
+        elif base_icons:
             print(f"图标归档  : {ICON_ARCHIVE_NAME}（内置）")
+            if morph_icons:
+                print(f"异形归档  : {MORPH_ARCHIVE_NAME}（内置）")
         if removed:
             print(f"已清理 dist: {removed} 项旧产物")
         if excluded:
@@ -309,6 +402,10 @@ def main() -> None:
         help="图标归档放到模块 zip 外，安装时按 payload.conf 下载（用于 KernelSU Modules 100 MiB 限制）",
     )
     parser.add_argument("--payload", help="--split 时图标归档的输出路径（默认与模块 zip 同目录）")
+    parser.add_argument(
+        "--morph-payload",
+        help="--split 时异形图标归档的输出路径（默认 <模块id>-morph<后缀>，与主归档同目录）",
+    )
     parser.add_argument("--tag", help="Release tag，用于拼出图标下载地址；缺省使用 releases/latest")
     args = parser.parse_args()
 
@@ -322,7 +419,15 @@ def main() -> None:
         output = ROOT / "dist" / name
 
     payload = Path(args.payload) if args.payload else None
-    build(output, quiet=args.quiet, split=args.split, payload=payload, tag=args.tag)
+    morph_payload = Path(args.morph_payload) if args.morph_payload else None
+    build(
+        output,
+        quiet=args.quiet,
+        split=args.split,
+        payload=payload,
+        morph_payload=morph_payload,
+        tag=args.tag,
+    )
 
 
 if __name__ == "__main__":
