@@ -3615,4 +3615,5 @@
     <icon name="com.qeebike.customer" package="com.qeebike.customer"/>
     <icon name="com.qifom.hbike.android" package="com.qifom.hbike.android"/>
     <icon name="com.ruqi.travel" package="com.ruqi.travel"/>
+    <icon name="com.ruqi.travel.enterprise" package="com.ruqi.travel.enterprise"/>
 </iconinfo>
