@@ -228,6 +228,28 @@ def apply_decision(group, pkg, choice):
     return True, "素材无变化，未提交"
 
 
+def icon_name(group, pkg):
+    """原始图标可能是 icon.png / icon.webp / icon.jpg 等，返回实际文件名。"""
+    d = group_dir(group) / pkg
+    for n in ("icon.png", "icon.webp", "icon.jpg", "icon.jpeg", "icon.gif"):
+        if (d / n).exists():
+            return n
+    return "icon.png"
+
+
+def mime_of(path):
+    head = path.open("rb").read(12)
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+
+
 def cell(group, pkg, row, fname, label):
     base = (UX / pkg) if row == "repo" else (group_dir(group) / pkg)
     if row == "repo":
@@ -247,7 +269,7 @@ def page(group, pkg, idx, total, done):
     name, version = appinfo(group, pkg)
     existing = (UX / pkg).is_dir()
 
-    src_cells = cell(group, pkg, "src", "icon.png", "icon") + "".join(
+    src_cells = cell(group, pkg, "src", icon_name(group, pkg), "icon") + "".join(
         cell(group, pkg, "src", f, f[:-4]) for f in CORE
     )
 
@@ -368,9 +390,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             data = p.read_bytes()
             self.send_response(200)
-            self.send_header(
-                "Content-Type", mimetypes.guess_type(str(p))[0] or "image/png"
-            )
+            self.send_header("Content-Type", mime_of(p))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
