@@ -69,16 +69,16 @@ uv run python run.py path/to/icon.png
 
 每个应用目录会生成 13 个 PNG：
 
-| 文件 | 尺寸 | 说明 |
-| --- | --- | --- |
-| `recbg.png` / `recfg.png` | 240×240 | ART+ 底板 / 前景 |
-| `recbg_2x2.png` / `recfg_2x2.png` | 704×704 | 2×2 大图标 |
-| `recbg_2x1.png` / `recfg_2x1.png` | 820×240 | 2×1 胶囊 |
-| `recbg_1x2.png` / `recfg_1x2.png` | 240×820 | 1×2 胶囊 |
-| `rec_night.png` | 240×240 | 暗色前景（透明底，保留主题色） |
-| `rec_night_2x2.png` | 704×704 | 暗色 2×2 |
-| `rec_night_2x1.png` / `rec_night_1x2.png` | 820×240 / 240×820 | 暗色胶囊 |
-| `nsd.png` | 240×240 | `#0F0F0F` 底 + 暗色前景（模块未使用，可删） |
+| 文件                                      | 尺寸              | 说明                                        |
+| ----------------------------------------- | ----------------- | ------------------------------------------- |
+| `recbg.png` / `recfg.png`                 | 240×240           | ART+ 底板 / 前景                            |
+| `recbg_2x2.png` / `recfg_2x2.png`         | 704×704           | 2×2 大图标                                  |
+| `recbg_2x1.png` / `recfg_2x1.png`         | 820×240           | 2×1 胶囊                                    |
+| `recbg_1x2.png` / `recfg_1x2.png`         | 240×820           | 1×2 胶囊                                    |
+| `rec_night.png`                           | 240×240           | 暗色前景（透明底，保留主题色）              |
+| `rec_night_2x2.png`                       | 704×704           | 暗色 2×2                                    |
+| `rec_night_2x1.png` / `rec_night_1x2.png` | 820×240 / 240×820 | 暗色胶囊                                    |
+| `nsd.png`                                 | 240×240           | `#0F0F0F` 底 + 暗色前景（模块未使用，可删） |
 
 `--install` 只复制 `recbg*`、`recfg*`、`rec_night*`，不会复制 `nsd.png`；
 它也不会修改 XML，复制后仍需按仓库流程登记：
@@ -94,12 +94,12 @@ python3 script/生成图标去重清单.py
 `iconforge/assets/`，并用 SHA-256 校验。模型看到的是原始图标（长边最多 1536），
 不再先压到 342，细线、文字和浅色描边更完整。
 
-| 别名 | 输入 | 大小 | 许可 | 说明 |
-| --- | --- | --- | --- | --- |
-| `isnet`（默认） | 1024 | ~168MB | Apache-2.0 | 纯 CNN，CUDA 单张约 0.1s |
-| `birefnet-lite` | 1024 | ~214MB | MIT | 边缘更锐利，但含 deform conv，ONNX Runtime 会回退 CPU，单张约 15s，实验性 |
-| `u2net` | 320 | ~168MB | Apache-2.0 | 与 APK 端一致的旧版 U²-Net |
-| `u2netp` | 320 | 4.6MB | Apache-2.0 | 轻量回退 |
+| 别名            | 输入 | 大小   | 许可       | 说明                                                                      |
+| --------------- | ---- | ------ | ---------- | ------------------------------------------------------------------------- |
+| `isnet`（默认） | 1024 | ~168MB | Apache-2.0 | 纯 CNN，CUDA 单张约 0.1s                                                  |
+| `birefnet-lite` | 1024 | ~214MB | MIT        | 边缘更锐利，但含 deform conv，ONNX Runtime 会回退 CPU，单张约 15s，实验性 |
+| `u2net`         | 320  | ~168MB | Apache-2.0 | 与 APK 端一致的旧版 U²-Net                                                |
+| `u2netp`        | 320  | 4.6MB  | Apache-2.0 | 轻量回退                                                                  |
 
 ```bash
 # 切换模型（别名或 ONNX 路径）
@@ -139,7 +139,7 @@ uv pip install nvidia-cudnn-cu13 nvidia-cuda-runtime nvidia-curand \
     --index-url https://mirrors.aliyun.com/pypi/simple/
 
 bash gpu.sh -c "import onnxruntime as o; print(o.get_available_providers())"
-bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/icons
+bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/crawl_out/OPPO
 ```
 
 - 出现 `CUDAExecutionProvider` 即生效；初始化失败会自动回退 CPU。
@@ -149,16 +149,16 @@ bash gpu.sh 一键爬取并适配.py --adapt-only /tmp/icons
 
 ### 常用参数
 
-| 参数 | 作用 |
-| --- | --- |
-| `-o, --output` | 爬取输出目录 |
-| `--adapt-only DIR...` | 跳过爬取，处理已有目录 |
-| `--install` | 复制素材到模块图标目录 |
-| `--no-saliency` | 关闭显著性模型，仅用启发式 |
-| `--model` | 模型别名 isnet/birefnet-lite/u2net/u2netp 或 ONNX 路径 |
-| `--debug-mask` | 额外输出 debug_mask.png 供排查 |
-| `--dry-run` | 只分析，不写文件 |
-| `--quiet` | 只输出错误 |
+| 参数                  | 作用                                                   |
+| --------------------- | ------------------------------------------------------ |
+| `-o, --output`        | 爬取输出目录                                           |
+| `--adapt-only DIR...` | 跳过爬取，处理已有目录                                 |
+| `--install`           | 复制素材到模块图标目录                                 |
+| `--no-saliency`       | 关闭显著性模型，仅用启发式                             |
+| `--model`             | 模型别名 isnet/birefnet-lite/u2net/u2netp 或 ONNX 路径 |
+| `--debug-mask`        | 额外输出 debug_mask.png 供排查                         |
+| `--dry-run`           | 只分析，不写文件                                       |
+| `--quiet`             | 只输出错误                                             |
 
 ### 许可
 
