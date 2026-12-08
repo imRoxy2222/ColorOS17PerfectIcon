@@ -1,0 +1,25 @@
+<!-- 适配状态：只列出有桌面入口的应用 -->
+<section class="card">
+  <div class="card-head">
+    <h2>
+      <span class="glyph">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+      </span>
+      适配状态
+    </h2>
+    <span class="badge plain" id="listBadge">0 项</span>
+  </div>
+  <div class="list-tools">
+    <label class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="搜索包名或图标目录" autocomplete="off">
+    </label>
+    <div class="seg" id="seg">
+      <button data-filter="adapted" class="active">已适配</button>
+      <button data-filter="none">未适配</button>
+      <button data-filter="unsynced">未同步</button>
+    </div>
+  </div>
+  <div class="summary" id="summary"></div>
+  <ul class="apps" id="apps"></ul>
+</section>

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -65,7 +66,7 @@ KEEP_ZIP = "uxicons.zip"
 # 需要保留可执行权限的文件
 EXECUTABLE_FILES = {
     "customize.sh", "post-fs-data.sh", "uninstall.sh", "service.sh",
-    "icon_sync.sh", "action.sh", "update-binary",
+    "icon_sync.sh", "action.sh", "webui.sh", "update-binary",
 }
 
 # 打包前必须存在的文件
@@ -172,6 +173,67 @@ def partition_dedupe(text: str) -> tuple[bytes, bytes]:
     return dump(base), dump(morph)
 
 
+def _manifest_icon_paths() -> set[str]:
+    """去重/暗色补回清单里的文件在运行时会出现，生成索引时按“存在”处理。"""
+    paths: set[str] = set()
+    dedupe = ROOT / "dedupe.list"
+    if dedupe.is_file():
+        for line in dedupe.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if stripped:
+                paths.add(stripped.split()[0])
+    night = ROOT / "my_product" / "media" / "theme" / "uxicons" / "night_fill.list"
+    if night.is_file():
+        for line in night.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if stripped:
+                paths.add(stripped)
+    return paths
+
+
+def build_adapted_index() -> tuple[bytes, dict[str, int]]:
+    """生成 WebUI 用的适配索引：目录名 + 亮色/暗色/异形标记。"""
+    if not ICON_ROOT.is_dir():
+        return b"[]", {"total": 0, "light": 0, "dark": 0, "morph": 0}
+
+    present = {
+        path.relative_to(ICON_ROOT).as_posix()
+        for path in ICON_ROOT.rglob("*")
+        if path.is_file()
+    }
+    present.update(_manifest_icon_paths())
+
+    def usable(name: str) -> bool:
+        if name.startswith((".", "temp_", "plus.", "icons-")) or name.endswith(".bak"):
+            return False
+        return "." in name
+
+    by_dir: dict[str, list[str]] = {
+        child.name: [] for child in ICON_ROOT.iterdir() if child.is_dir() and usable(child.name)
+    }
+    for rel in present:
+        head, _, _ = rel.partition("/")
+        bucket = by_dir.get(head)
+        if bucket is not None:
+            bucket.append(rel)
+
+    entries: list[dict[str, object]] = []
+    stats = {"total": 0, "light": 0, "dark": 0, "morph": 0}
+    for name in sorted(by_dir):
+        files = by_dir[name]
+        light = f"{name}/recfg.png" in files
+        dark = f"{name}/rec_night.png" in files
+        morph = any(is_morph(Path(rel)) for rel in files)
+        entries.append({"k": name, "l": int(light), "d": int(dark), "m": int(morph)})
+        stats["total"] += 1
+        stats["light"] += int(light)
+        stats["dark"] += int(dark)
+        stats["morph"] += int(morph)
+
+    data = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return data, stats
+
+
 def iter_files(exclude_paths: set[Path]):
     """按稳定顺序遍历需要打包的文件。"""
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -270,6 +332,7 @@ def build(
     icon_files = collect_icon_files()
     base_icons = [p for p in icon_files if not is_morph(p.relative_to(ICON_ROOT))]
     morph_icons = [p for p in icon_files if is_morph(p.relative_to(ICON_ROOT))]
+    adapted_data, adapted_stats = build_adapted_index()
     total_size = 0
     icon_archive_size = 0
     morph_archive_size = 0
@@ -323,6 +386,16 @@ def build(
                 if not quiet:
                     print(f"  + {name}（异形去重清单）")
 
+            # WebUI 适配索引：只进构建产物，避免与素材不同步
+            info = zipfile.ZipInfo("webroot/adapted.json")
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.date_time = time.localtime()[:6]
+            info.external_attr = (0o100000 | 0o644) << 16
+            zf.writestr(info, adapted_data, compresslevel=9)
+            total_size += len(adapted_data)
+            if not quiet:
+                print(f"  + webroot/adapted.json（{adapted_stats['total']} 条适配索引）")
+
             if base_icons and split:
                 # 模块 zip 不内嵌图标，只写入下载地址与校验值
                 conf = build_payload_conf(
@@ -366,6 +439,11 @@ def build(
         print(f"系统      : {sys.platform}")
         print(f"模块      : {module_id} {commit_count if commit_count is not None else version}")
         print(f"文件数量  : {len(files)}（另有 {len(base_icons)} 个图标、{len(morph_icons)} 个异形图标）")
+        print(
+            f"WebUI 索引: {adapted_stats['total']} 条"
+            f"（亮 {adapted_stats['light']} / 暗 {adapted_stats['dark']} / 异形 {adapted_stats['morph']}，"
+            f"{len(adapted_data) / 1024:.0f} KB）"
+        )
         print(f"原始大小  : {total_size / 1024 / 1024:.2f} MiB")
         print(f"压缩后    : {output.stat().st_size / 1024 / 1024:.2f} MiB")
         print(f"输出      : {output}")

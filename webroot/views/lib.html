@@ -1,0 +1,43 @@
+<!-- 图标库：安装主库/异形库 + 手动同步 + 任务日志 -->
+<section class="card" id="installCard">
+  <div class="card-head">
+    <h2>
+      <span class="glyph">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      </span>
+      安装图标库
+    </h2>
+    <span class="badge plain" id="installBadge">检测中</span>
+  </div>
+  <p class="desc" id="installDesc">图标素材不随模块打包，需要联网从 GitHub Release 下载并校验 sha256。</p>
+  <div class="actions">
+    <button id="btnInstallBase">安装主图标库（约 111 MB）</button>
+    <button id="btnInstallMorph" class="tonal">安装异形图标库（约 57 MB，可选）</button>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>
+      <span class="glyph">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+      </span>
+      同步与刷新
+    </h2>
+  </div>
+  <p class="desc">新安装应用后无需重启手机：增量同步只处理缺少的图标，全量同步会重刷所有已安装应用。</p>
+  <div class="actions">
+    <button id="btnSyncInc">增量同步</button>
+    <button id="btnSyncFull" class="tonal">全量同步</button>
+    <button id="btnRestart" class="outlined">重启桌面</button>
+  </div>
+  <pre class="log" id="inlineOut" style="display:none"></pre>
+</section>
+
+<section class="card" id="logCard">
+  <div class="card-head">
+    <h2>任务日志</h2>
+    <span class="badge warn" id="logBadge">运行中</span>
+  </div>
+  <pre class="log" id="logOut">等待任务…</pre>
+</section>

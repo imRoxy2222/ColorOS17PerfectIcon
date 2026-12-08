@@ -43,6 +43,16 @@ ColorOS17PerfectIcon/
 ├── uninstall.sh                # 卸载：用 uxicons.zip 重置 /data/oplus/uxicons
 ├── icon_sync.sh                # 安装/开机共用的同步、还原、清理函数
 ├── action.sh                   # 模块操作按钮：打开项目主页
+├── webui.sh                    # WebUI 后端：状态查询、补装图标库、手动同步、重启桌面
+├── labels.dex                  # WebUI 应用名解析：app_process 输出「包名 → 应用名」
+├── webroot/                    # KernelSU WebUI 页面（M3E 风格，底部标签栏）
+│   ├── index.html              # 骨架：顶部状态 + 视图容器 + 底部导航
+│   ├── app.css                 # 全部样式
+│   ├── app.js                  # 状态查询、安装/同步、列表渲染
+│   └── views/                  # 各标签页内容
+│       ├── lib.html            # 图标库：安装与同步
+│       ├── status.html         # 适配状态：搜索/筛选/列表
+│       └── gen.html            # 生成异形图标（实验占位）
 ├── dedupe.list                 # 共享图标清单：目标路径 → dedupe_blobs/<md5>.png
 ├── dedupe_blobs/               # 去重后保留的唯一 PNG
 ├── removed.list                # 已删除适配的目录名，安装/开机时从设备清理
@@ -55,6 +65,7 @@ ColorOS17PerfectIcon/
 │   ├── 生成图标去重清单.py      # 收敛重复 PNG，维护 dedupe.list / night_fill.list
 │   ├── 删除图标适配.py          # 删除某个应用的适配并登记到 removed.list
 │   ├── 检查图标适配.py          # 检查素材目录是否已登记到各 XML
+│   ├── LabelDump.java          # labels.dex 源码：解析应用名，编译方法见文件头
 │   └── 推送到手机.py            # 打包后通过 adb 推送到手机 Download
 ├── my_product/media/theme/     # 模块主体
 │   ├── allApps.xml             # 图标名 ↔ 包名 映射
@@ -87,6 +98,12 @@ ColorOS17PerfectIcon/
 > 两段询问都用音量键：**音量上 = 下载，音量下 = 跳过**，10 秒无操作按各自默认值处理。
 > 也可以事先在 `/data/adb/ColorOSPerfectIcon.conf` 写入 `ICONS=0|1`、`MORPH=0|1` 跳过对应询问。
 > 本模块也已上架 KernelSU Modules 仓库，可直接在 KernelSU 管理器中安装。
+
+**WebUI（KernelSU）**：模块卡片上的「打开」按钮会进入 M3E 风格页面，可随时：
+
+- 补装主图标库 / 异形图标库（安装时选了跳过也能补，装完自动全量同步并重启桌面）；
+- 新装应用后点「增量同步」或「全量同步」，再点「重启桌面」，不用重启手机；
+- 查看每个已安装应用的适配状态：亮色、暗色、异形素材是否在库内，以及本机是否已同步。
 
 - 覆盖安装即可升级，无需先卸载；`removed.list` 中的旧适配会在安装/开机时清理。
 - `uxicons.zip` 是卸载备份，不要删除；卸载模块时会用它重置 `/data/oplus/uxicons`。

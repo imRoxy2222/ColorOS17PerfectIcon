@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ColorOS 完美图标</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<div class="hero">
+  <h1>ColorOS 完美图标</h1>
+  <div class="sub" id="version">正在读取模块状态…</div>
+  <div class="chips">
+    <span class="chip off" id="chipBase"><i class="dot"></i>主图标库</span>
+    <span class="chip off" id="chipMorph"><i class="dot"></i>异形图标库</span>
+    <span class="chip off" id="chipBusy"><i class="dot"></i>空闲</span>
+  </div>
+</div>
+
+<div id="banner"><div class="inner" id="bannerText"></div></div>
+
+<div class="panel active" id="view-lib"></div>
+<div class="panel" id="view-status"></div>
+<div class="panel" id="view-gen"></div>
+
+<div class="foot" id="foot"></div>
+
+<nav class="bottom-nav">
+  <div class="bottom-nav-inner" id="nav">
+    <button class="nav-item active" data-tab="lib">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 9 5 5 5-5"/><path d="M4 20h16"/></svg>
+      <span>图标库</span>
+    </button>
+    <button class="nav-item" data-tab="status">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+      <span>适配状态</span>
+    </button>
+    <button class="nav-item" data-tab="gen">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6l-5 8a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-8V3"/><path d="M7 14h10"/></svg>
+      <span>生成异形</span>
+    </button>
+  </div>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>
