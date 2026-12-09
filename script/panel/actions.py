@@ -194,8 +194,10 @@ def _build_eval(values):
 _COMMON_ICON = [
     _f("model", "模型", "select", "isnet", MODELS, labels=MODEL_LABELS),
     _f("jobs", "并行数（0 = 自动）", "number", 0),
-    _f("no_saliency", "关闭显著性裁剪", "checkbox", False),
-    _f("debug_mask", "输出调试蒙版", "checkbox", False),
+    _f("no_saliency", "关闭显著性裁剪", "checkbox", False,
+       help="显著性裁剪用 AI 模型识别图标主体并去掉背景；关闭后改用启发式规则，速度更快，但复杂图标可能抠不干净。"),
+    _f("debug_mask", "输出调试蒙版", "checkbox", False,
+       help="额外输出 debug_mask.png（显著性热区 + 透明区域轮廓），用于排查抠图问题，不影响正式素材。"),
     _f("dry_run", "只分析不写文件", "checkbox", False),
     _f("gpu", "使用 GPU", "checkbox", True,
        help="默认开启；没有 CUDA 或未装 onnxruntime-gpu 时自动回退 CPU。"),
