@@ -59,7 +59,17 @@ body {
   letter-spacing: .2px;
 }
 
-.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group + .nav-group { margin-top: 10px; }
+
+.nav-group-title {
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
 
 .nav-item {
   display: flex;
@@ -67,7 +77,7 @@ body {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 12px 8px 20px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -88,19 +98,6 @@ body {
 
 .nav-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
-.nav-item .count {
-  min-width: 22px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  text-align: center;
-}
-
-.nav-item.active .count { background: var(--card); color: var(--primary); }
-
 /* ---------- 右侧内容 ---------- */
 
 .main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -110,6 +107,7 @@ body {
   top: 0;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -132,6 +130,8 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 16px;
 }
+
+.grid.single { grid-template-columns: minmax(0, 760px); }
 
 .card {
   display: flex;
@@ -210,15 +210,50 @@ textarea { resize: vertical; min-height: 64px; }
 .badge.ok { background: #dcfce7; border-color: #86efac; color: var(--ok); }
 .badge.danger { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
 
-.log-card { padding: 0 28px 28px; }
-.log-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.log-head h2 { margin: 0; font-size: 14px; }
+.multi { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- 右侧日志抽屉 ---------- */
+
+.log-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 420px;
+  max-width: 92vw;
+  height: 100vh;
+  background: var(--card);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(15, 23, 42, .12);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform .22s ease, visibility .22s;
+}
+
+body.log-open .log-drawer { transform: translateX(0); visibility: visible; }
+body.log-pinned .main { margin-right: 420px; }
+
+.log-drawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.log-drawer-head h2 { flex: none; margin: 0; font-size: 14px; }
+.log-drawer-head .muted { flex: 1; min-width: 0; }
+.log-drawer-actions { display: flex; gap: 6px; flex: none; }
+.log-drawer-actions .btn { padding: 6px 10px; }
+
 .log {
+  flex: 1;
   margin: 0;
-  height: 240px;
   overflow: auto;
-  padding: 12px;
-  border-radius: 8px;
+  padding: 12px 14px;
   background: #0f172a;
   color: #e2e8f0;
   font-size: 12px;
@@ -255,12 +290,17 @@ textarea { resize: vertical; min-height: 64px; }
   }
 
   .brand { padding: 0 6px; font-size: 14px; white-space: nowrap; }
-  .nav { flex-direction: row; gap: 6px; }
+  .nav { flex-direction: row; gap: 6px; overflow-x: auto; }
+  .nav-group { flex-direction: row; gap: 6px; }
+  .nav-group + .nav-group { margin-top: 0; }
+  .nav-group-title { display: none; }
   .nav-item { width: auto; padding: 8px 12px; white-space: nowrap; }
-  .nav-item .count { display: none; }
 
   .topbar { padding: 14px 16px; }
   .app { padding: 16px; }
   .grid { grid-template-columns: 1fr; }
-  .log-card { padding: 0 16px 20px; }
+  .grid.single { grid-template-columns: 1fr; }
+
+  body.log-pinned .main { margin-right: 0; }
+  .log-drawer { width: 100%; max-width: 100%; border-left: 0; }
 }

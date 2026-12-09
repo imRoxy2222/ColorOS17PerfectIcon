@@ -13,7 +13,13 @@ import sys
 from . import BASE, ICONFORGE
 
 GROUPS = ["采集与生成", "审核", "维护", "构建", "评测"]
-MODELS = ["isnet", "birefnet-lite", "u2net", "u2netp"]
+MODEL_LABELS = {
+    "isnet": "isnet（默认，综合效果最好，速度较快）",
+    "birefnet-lite": "birefnet-lite（边缘最锐利，速度很慢，实验性）",
+    "u2net": "u2net（旧版，效果一般）",
+    "u2netp": "u2netp（轻量快速，效果一般）",
+}
+MODELS = list(MODEL_LABELS)
 
 
 def _f(key, label, ftype="text", default=None, options=None, placeholder="", help="", **extra):
@@ -172,23 +178,27 @@ def _build_eval(values):
     apps = _lines(values.get("apps"))
     if not apps:
         raise ValueError("请填写至少一个素材目录")
+    models = _s(values.get("models"))
+    if not models:
+        raise ValueError("请至少选择一个评测模型")
     limit = _i(values.get("limit"), 0)
     if limit < 0:
         raise ValueError("limit 不能为负")
     return [
         "--apps", *apps,
-        "--models", _s(values.get("models"), "isnet,birefnet-lite,u2net"),
+        "--models", models,
         "--limit", str(limit),
     ]
 
 
 _COMMON_ICON = [
-    _f("model", "模型", "select", "isnet", MODELS),
+    _f("model", "模型", "select", "isnet", MODELS, labels=MODEL_LABELS),
     _f("jobs", "并行数（0 = 自动）", "number", 0),
     _f("no_saliency", "关闭显著性裁剪", "checkbox", False),
     _f("debug_mask", "输出调试蒙版", "checkbox", False),
     _f("dry_run", "只分析不写文件", "checkbox", False),
-    _f("gpu", "使用 GPU（gpu.sh）", "checkbox", False),
+    _f("gpu", "使用 GPU", "checkbox", True,
+       help="默认开启；没有 CUDA 或未装 onnxruntime-gpu 时自动回退 CPU。"),
 ]
 
 ACTIONS = {
@@ -204,7 +214,8 @@ ACTIONS = {
         "build": _build_crawl,
         "fields": [
             _f("output", "输出目录", "text", "/tmp/crawl_out"),
-            _f("category", "分类", "text", "全部", placeholder="全部 / 分类名", datalist="categories"),
+            _f("category", "分类", "select", "全部", ["全部"],
+               options_from="categories", help="默认爬取全部分类。"),
             _f("count", "每个分类数量", "number", 20),
             *_COMMON_ICON,
             _f("install", "生成后安装到主题目录", "checkbox", False),
@@ -346,9 +357,11 @@ ACTIONS = {
         "build": _build_eval,
         "fields": [
             _f("apps", "素材目录（每行一个）", "lines", "", placeholder="/tmp/crawl_out/OPPO/视频播放"),
-            _f("models", "模型列表", "text", "isnet,birefnet-lite,u2net"),
+            _f("models", "评测模型", "multi", "isnet,birefnet-lite,u2net", MODELS,
+               labels=MODEL_LABELS, help="勾选要对比的模型，isnet 通常综合效果最好。"),
             _f("limit", "每个目录最多几张（0 = 全部）", "number", 0),
-            _f("gpu", "使用 GPU（gpu.sh）", "checkbox", False),
+            _f("gpu", "使用 GPU", "checkbox", True,
+               help="默认开启；没有 CUDA 或未装 onnxruntime-gpu 时自动回退 CPU。"),
         ],
     },
 }

@@ -125,7 +125,8 @@ uv sync
 ### 用 GPU 加速（可选）
 
 GPU 使用独立的 `onnxruntime-gpu` 环境；`uv sync` / `uv run` 会按 `uv.lock` 恢复
-CPU 版，因此启用 GPU 后请改用 `bash gpu.sh`，或在面板里勾选「使用 GPU」：
+CPU 版，因此启用 GPU 后请改用 `bash gpu.sh`。面板里的「使用 GPU」默认已勾选，
+没有 CUDA 或未装 `onnxruntime-gpu` 时会自动回退 CPU：
 
 ```bash
 cd script/iconforge

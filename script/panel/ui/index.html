@@ -22,23 +22,27 @@
       <div class="jobbar">
         <span id="jobState" class="badge idle">空闲</span>
         <span id="jobAction" class="muted"></span>
-        <button id="cancelBtn" class="btn danger" hidden>取消任务</button>
+        <button id="logToggle" class="btn" type="button">隐藏日志</button>
+        <button id="cancelBtn" class="btn danger" type="button" hidden>取消任务</button>
       </div>
     </header>
 
     <main id="app" class="app"><p class="muted">加载中…</p></main>
-
-    <section class="log-card">
-      <div class="log-head">
-        <h2>任务日志</h2>
-        <span id="jobMeta" class="muted"></span>
-      </div>
-      <pre id="log" class="log"></pre>
-    </section>
   </div>
 </div>
 
-<datalist id="categories"></datalist>
+<aside id="logDrawer" class="log-drawer" aria-label="任务日志">
+  <div class="log-drawer-head">
+    <h2>任务日志</h2>
+    <span id="jobMeta" class="muted"></span>
+    <div class="log-drawer-actions">
+      <button id="pinLog" class="btn" type="button" aria-pressed="true">取消固定</button>
+      <button id="closeLog" class="btn" type="button">关闭</button>
+    </div>
+  </div>
+  <pre id="log" class="log"></pre>
+</aside>
+
 <script src="/app.js"></script>
 </body>
 </html>

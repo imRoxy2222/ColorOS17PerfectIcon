@@ -1,19 +1,16 @@
 "use strict";
 
 let SCHEMA = { groups: [], actions: [] };
-let activeGroup = null;
+let activeAction = null;
 let offset = 0;
 let pollTimer = null;
 let lastState = "idle";
-let categoriesLoaded = false;
+let categoryNames = null;
+let categoryError = "";
+let categoryLoading = false;
 
-const GROUP_DESC = {
-  "采集与生成": "爬取榜单、生成或补全图标素材",
-  "审核": "逐条预览图标，确认后自动提交",
-  "维护": "检查登记、收敛重复素材、删除适配",
-  "构建": "打包模块，或打包后推送到手机",
-  "评测": "对比不同显著性模型的生成效果",
-};
+const LOG_STATE_KEY = "panelLogState";
+const logState = { open: true, pinned: true };
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,10 +37,20 @@ async function fetchJSON(url, options) {
   return data;
 }
 
+function optionParts(option, labels) {
+  const value = typeof option === "object" ? option.value : option;
+  const label = typeof option === "object" ? option.label : (labels && labels[value]) || value;
+  return { value, label };
+}
+
 function fieldHtml(field) {
   const key = esc(field.key);
   const label = esc(field.label);
-  const help = field.help ? `<div class="help">${esc(field.help)}</div>` : "";
+  const isCategory = field.options_from === "categories";
+  const helpText = field.help || (isCategory ? "正在获取分类…" : "");
+  const help = helpText
+    ? `<div class="help"${isCategory ? ' data-role="category-help"' : ""}>${esc(helpText)}</div>`
+    : "";
 
   if (field.type === "checkbox") {
     return `<label class="check"><input type="checkbox" data-key="${key}" ${field.default ? "checked" : ""}> ${label}</label>${help}`;
@@ -51,25 +58,47 @@ function fieldHtml(field) {
 
   let input = "";
   if (field.type === "select") {
+    const labels = field.labels || {};
     const options = (field.options || [])
-      .map((option) => `<option value="${esc(option)}" ${String(field.default) === String(option) ? "selected" : ""}>${esc(option)}</option>`)
+      .map((option) => {
+        const { value, label } = optionParts(option, labels);
+        return `<option value="${esc(value)}" ${String(field.default) === String(value) ? "selected" : ""}>${esc(label)}</option>`;
+      })
       .join("");
-    input = `<select data-key="${key}">${options}</select>`;
+    const source = field.options_from ? ` data-source="${esc(field.options_from)}"` : "";
+    input = `<select data-key="${key}"${source}>${options}</select>`;
+  } else if (field.type === "multi") {
+    const labels = field.labels || {};
+    const selected = String(field.default || "").split(",").map((item) => item.trim());
+    const boxes = (field.options || [])
+      .map((option) => {
+        const { value, label } = optionParts(option, labels);
+        return `<label class="check"><input type="checkbox" data-key="${key}" data-multi="1" value="${esc(value)}" ${selected.includes(value) ? "checked" : ""}> ${esc(label)}</label>`;
+      })
+      .join("");
+    input = `<div class="multi">${boxes}</div>`;
   } else if (field.type === "lines") {
     input = `<textarea data-key="${key}" data-type="lines" rows="3" placeholder="${esc(field.placeholder || "")}">${esc(field.default || "")}</textarea>`;
   } else if (field.type === "number") {
     input = `<input type="number" min="0" data-key="${key}" value="${esc(field.default == null ? 0 : field.default)}" placeholder="${esc(field.placeholder || "")}">`;
   } else {
-    const list = field.datalist ? ` list="${esc(field.datalist)}"` : "";
-    input = `<input type="text" data-key="${key}" value="${esc(field.default == null ? "" : field.default)}"${list} placeholder="${esc(field.placeholder || "")}">`;
+    input = `<input type="text" data-key="${key}" value="${esc(field.default == null ? "" : field.default)}" placeholder="${esc(field.placeholder || "")}">`;
   }
   return `<label class="field-label">${label}</label>${input}${help}`;
 }
 
 function collect(form) {
   const values = {};
+  const multi = {};
   form.querySelectorAll("[data-key]").forEach((element) => {
     const key = element.dataset.key;
+    if (element.dataset.multi === "1") {
+      multi[key] = multi[key] || [];
+      if (element.checked) {
+        multi[key].push(element.value);
+      }
+      return;
+    }
     if (element.type === "checkbox") {
       values[key] = element.checked;
     } else if (element.dataset.type === "lines") {
@@ -79,6 +108,9 @@ function collect(form) {
     } else {
       values[key] = element.value;
     }
+  });
+  Object.entries(multi).forEach(([key, list]) => {
+    values[key] = list.join(",");
   });
   return values;
 }
@@ -159,46 +191,59 @@ function renderNav() {
   const nav = $("nav");
   nav.innerHTML = "";
   SCHEMA.groups.forEach((group) => {
-    const count = SCHEMA.actions.filter((action) => action.group === group).length;
-    if (!count) {
+    const groupActions = SCHEMA.actions.filter((action) => action.group === group);
+    if (!groupActions.length) {
       return;
     }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "nav-item" + (group === activeGroup ? " active" : "");
-    button.innerHTML = `<span>${esc(group)}</span><span class="count">${count}</span>`;
-    button.addEventListener("click", () => {
-      if (activeGroup === group) {
-        return;
-      }
-      activeGroup = group;
-      renderNav();
-      renderPage();
+    const wrap = document.createElement("div");
+    wrap.className = "nav-group";
+    const title = document.createElement("div");
+    title.className = "nav-group-title";
+    title.textContent = group;
+    wrap.appendChild(title);
+
+    groupActions.forEach((action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nav-item" + (action.id === activeAction ? " active" : "");
+      button.textContent = action.title;
+      button.title = action.desc || action.title;
+      button.addEventListener("click", () => {
+        if (activeAction === action.id) {
+          return;
+        }
+        activeAction = action.id;
+        renderNav();
+        renderPage();
+      });
+      wrap.appendChild(button);
     });
-    nav.appendChild(button);
+    nav.appendChild(wrap);
   });
 }
 
 function renderPage() {
   const app = $("app");
+  const action = SCHEMA.actions.find((item) => item.id === activeAction);
   app.innerHTML = "";
-  $("pageTitle").textContent = activeGroup || "脚本面板";
-  $("pageDesc").textContent = GROUP_DESC[activeGroup] || "";
+  if (!action) {
+    $("pageTitle").textContent = "脚本面板";
+    $("pageDesc").textContent = "";
+    return;
+  }
+  $("pageTitle").textContent = action.title;
+  $("pageDesc").textContent = `${action.group} · ${action.desc || ""}`;
 
   const grid = document.createElement("div");
-  grid.className = "grid";
-  SCHEMA.actions
-    .filter((action) => action.group === activeGroup)
-    .forEach((action) => grid.appendChild(renderAction(action)));
+  grid.className = "grid single";
+  grid.appendChild(renderAction(action));
   app.appendChild(grid);
+  loadCategories();
 }
 
 function render() {
-  const firstGroup = SCHEMA.groups.find((group) =>
-    SCHEMA.actions.some((action) => action.group === group)
-  );
-  if (!activeGroup || !SCHEMA.groups.includes(activeGroup)) {
-    activeGroup = firstGroup || null;
+  if (!activeAction || !SCHEMA.actions.some((action) => action.id === activeAction)) {
+    activeAction = SCHEMA.actions.length ? SCHEMA.actions[0].id : null;
   }
   renderNav();
   renderPage();
@@ -213,6 +258,11 @@ async function runAction(action, values) {
     });
     offset = 0;
     $("log").textContent = "";
+    if (!logState.open) {
+      logState.open = true;
+      saveLogState();
+      applyLogState();
+    }
     startPolling();
   } catch (error) {
     alert(`启动失败：${error.message || error}`);
@@ -279,29 +329,80 @@ function stopPolling() {
 }
 
 async function loadCategories() {
-  if (categoriesLoaded) {
-    return;
+  if (!categoryLoading && categoryNames === null && !categoryError) {
+    categoryLoading = true;
+    try {
+      const data = await fetchJSON("/api/categories");
+      const names = data.categories || [];
+      if (!names.length) {
+        throw new Error(data.error || "未获取到分类");
+      }
+      categoryNames = names;
+    } catch (error) {
+      categoryError = error.message || String(error);
+    } finally {
+      categoryLoading = false;
+    }
   }
-  categoriesLoaded = true;
+
+  document.querySelectorAll('[data-role="category-help"]').forEach((element) => {
+    if (categoryNames) {
+      element.textContent = `共 ${categoryNames.length} 个分类，默认「全部」。`;
+    } else if (categoryError) {
+      element.textContent = `分类获取失败（${categoryError}），可直接输入分类名。`;
+    } else {
+      element.textContent = "正在获取分类…";
+    }
+  });
+
+  document.querySelectorAll('select[data-source="categories"]').forEach((select) => {
+    if (categoryNames) {
+      const current = select.value || "全部";
+      const options = ['<option value="全部">全部</option>']
+        .concat(categoryNames.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`))
+        .join("");
+      select.innerHTML = options;
+      select.value = current === "全部" || categoryNames.includes(current) ? current : "全部";
+    } else if (categoryError) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.dataset.key = select.dataset.key;
+      input.value = "全部";
+      select.replaceWith(input);
+    }
+  });
+}
+
+function loadLogState() {
   try {
-    const data = await fetchJSON("/api/categories");
-    const list = $("categories");
-    list.innerHTML = "";
-    (data.categories || []).forEach((name) => {
-      const option = document.createElement("option");
-      option.value = name;
-      list.appendChild(option);
-    });
+    const saved = JSON.parse(localStorage.getItem(LOG_STATE_KEY) || "{}");
+    if (typeof saved.open === "boolean") {
+      logState.open = saved.open;
+    }
+    if (typeof saved.pinned === "boolean") {
+      logState.pinned = saved.pinned;
+    }
   } catch (error) {
-    categoriesLoaded = false;
+    // 忽略损坏的本地状态
   }
+}
+
+function saveLogState() {
+  localStorage.setItem(LOG_STATE_KEY, JSON.stringify(logState));
+}
+
+function applyLogState() {
+  document.body.classList.toggle("log-open", logState.open);
+  document.body.classList.toggle("log-pinned", logState.open && logState.pinned);
+  $("logToggle").textContent = logState.open ? "隐藏日志" : "显示日志";
+  $("pinLog").textContent = logState.pinned ? "取消固定" : "固定展开";
+  $("pinLog").setAttribute("aria-pressed", String(logState.pinned));
 }
 
 async function load() {
   try {
     SCHEMA = await fetchJSON("/api/actions");
     render();
-    loadCategories();
     await pollOnce();
     if (lastState === "running") {
       startPolling();
@@ -312,6 +413,27 @@ async function load() {
     $("app").innerHTML = `<p class="muted">加载失败：${esc(error.message || error)}</p>`;
   }
 }
+
+$("logToggle").addEventListener("click", () => {
+  logState.open = !logState.open;
+  saveLogState();
+  applyLogState();
+});
+
+$("pinLog").addEventListener("click", () => {
+  logState.pinned = !logState.pinned;
+  if (logState.pinned) {
+    logState.open = true;
+  }
+  saveLogState();
+  applyLogState();
+});
+
+$("closeLog").addEventListener("click", () => {
+  logState.open = false;
+  saveLogState();
+  applyLogState();
+});
 
 $("cancelBtn").addEventListener("click", async () => {
   try {
@@ -326,4 +448,6 @@ $("cancelBtn").addEventListener("click", async () => {
   }
 });
 
+loadLogState();
+applyLogState();
 load();

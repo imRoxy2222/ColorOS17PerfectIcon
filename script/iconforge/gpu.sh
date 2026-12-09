@@ -9,6 +9,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$DIR/.venv"
 
 if [ ! -x "$VENV/bin/python" ]; then
+    if command -v uv >/dev/null 2>&1; then
+        echo "未找到 $VENV/bin/python，回退到 uv run（CPU）" >&2
+        cd "$DIR"
+        exec uv run python "$@"
+    fi
     echo "未找到 $VENV/bin/python，请先在 script/iconforge 下执行 uv sync" >&2
     exit 1
 fi
