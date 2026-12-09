@@ -140,6 +140,9 @@ bash gpu.sh -c "import onnxruntime as o; print(o.get_available_providers())"
 ```
 
 - 出现 `CUDAExecutionProvider` 即生效；初始化失败会自动回退 CPU。
+- 新克隆的仓库第一次用 GPU 时不会自动安装 GPU 包：缺少 `.venv` 会先用 `uv`
+  装基础依赖（CPU），并在任务日志里打印上面的配置命令；已有环境但没装
+  `onnxruntime-gpu` 时同样会提示并回退 CPU，不会中断任务。
 - WSL 下 Windows 驱动只提供 `libcuda`，CUDA 13 / cuDNN 9 运行库由上面的 pip 包提供，
   `gpu.sh` 会把 `site-packages/nvidia/*/lib` 加入 `LD_LIBRARY_PATH`。
 - 没有 N 卡时继续用 CPU，保持默认即可。
