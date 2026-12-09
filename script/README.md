@@ -99,7 +99,7 @@ python3 script/生成图标去重清单.py
 | --------------- | ---- | ------ | ---------- | ------------------------------------------------------------------------- |
 | `isnet`（默认） | 1024 | ~168MB | Apache-2.0 | 纯 CNN，CUDA 单张约 0.1s                                                  |
 | `birefnet-lite` | 1024 | ~214MB | MIT        | 边缘更锐利，但含 deform conv，ONNX Runtime 会回退 CPU，单张约 15s，实验性 |
-| `u2net`         | 320  | ~168MB | Apache-2.0 | 与 APK 端一致的旧版 U²-Net                                                |
+| `u2net`         | 320  | ~168MB | Apache-2.0 | 旧版 U²-Net                                                               |
 | `u2netp`        | 320  | 4.6MB  | Apache-2.0 | 轻量回退                                                                  |
 
 ```bash

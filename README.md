@@ -2,11 +2,10 @@
 
 ![仓库体积](https://img.shields.io/github/repo-size/imRoxy2222/ColorOS17PerfectIcon)
 
-为 ColorOS 补充第三方应用图标的 Magisk 模块，附带一个 Android 应用，导入模块 zip 后
-即可查看哪些应用已适配 / 未适配，并把手机上现有的图标素材导出成 zip，方便补做缺失的图标。
+为 ColorOS 补充第三方应用图标的 Magisk 模块。
 
 图标来源：上游模块 ColorOS16 完美图标 V16.2.8（作者：酷安 @眩晕丶 / @ZuyQA），
-本项目在其基础上继续维护，新增适配应用、重做了配套应用，并做了体积收敛。
+本项目在其基础上继续维护，新增适配应用并做了体积收敛。
 
 ## 功能
 
@@ -18,18 +17,6 @@
 - **重复素材收敛**：`rec_night` 与 `recfg` 相同时由脚本在安装/开机时复制；
   其他逐字节相同的 PNG 收敛到 `dedupe_blobs/`，通过 `dedupe.list` 还原。
 - **按需 RRO**：`overlay/` 里的静态 RRO 只在目标应用已安装时注入。
-- **应用（`ColorOS17PerfectIcon.apk`）**：导入打包好的模块 zip，按 zip 内是否包含该包名标记
-  「已适配 / 未适配」，支持筛选、搜索、多选导出（含分层素材、原始 APK 素材和一份
-  说明生成暗色图标的 `README.md`）。
-
-两种状态的含义：
-
-| 状态 | 含义 |
-| --- | --- |
-| 已适配 | 导入的模块 zip 里有该包名的图标目录，暗色下桌面会换成模块里的素材 |
-| 未适配 | 模块 zip 里没有该包名，暗色下仍是原来的图标 |
-
-判定细节见 [适配状态判断](doc/适配状态判断.md)。
 
 ## 仓库结构
 
@@ -77,7 +64,6 @@ ColorOS17PerfectIcon/
 │       └── hdpi/               # 图标素材，一个包名一个目录
 │           ├── morph_icons_whitelist.xml
 │           └── <包名>/{recbg,recfg,rec_night,monochrome,...}.png
-├── code/                       # Android 应用（Kotlin + Compose + Miuix）
 └── doc/                        # 文档
 ```
 
@@ -125,21 +111,12 @@ ColorOS17PerfectIcon/
 | --- | --- |
 | [新增适配软件](doc/新增适配软件.md) | 给一个新应用补图标：需要放哪些 PNG、要同步修改哪些 XML、如何收敛重复素材与验证 |
 | [删除适配](doc/删除适配.md) | 删除某个应用的适配：仓库清理、设备清理、`removed.list` 与重新适配 |
-| [利用配套软件快速适配](doc/利用配套软件快速适配部分应用.md) | 在配套软件里导出未适配应用的原始素材，交给 AI 快速补图标 |
 | [PR 提交规则](doc/PR提交规则.md) | 提交粒度、检查脚本、1×1 亮暗素材要求与图标质量规范 |
-| [适配状态判断](doc/适配状态判断.md) | 如何从导入的模块 zip 判断「已适配 / 未适配」、支持的打包布局、已知局限 |
 | [图标规范](doc/图标规范.md) | `recbg` / `recfg` / `rec_night` / `monochrome` 及各尺寸的完整说明 |
 | [闲鱼图标特例与静态 RRO 方案](doc/闲鱼图标特例与静态RRO方案.md) | `activity-alias` 入口导致常规素材无效的原因，以及按需注入静态 RRO 的做法与复用步骤 |
 | [发布流程](doc/发布流程.md) | 打数字 tag 自动发布模块、图标外置下载与本地构建说明 |
 
 ## 构建
-
-应用（需要 JDK 17 + Android SDK 36）：
-
-```bash
-cd code
-./gradlew :app:assembleRelease     # 无签名配置时产出未签名包，CI 里会自动签名
-```
 
 模块：
 

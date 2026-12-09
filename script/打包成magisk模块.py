@@ -2,7 +2,7 @@
 """ColorOS 完美图标 Magisk 模块打包脚本。
 
 Linux / macOS / Windows 通用，自动识别当前系统（其实只需要 Python 3）。
-脚本会自动跳过 code/、doc/、script/、.git/ 等无关内容，在 dist/ 下生成可直接刷入的
+脚本会自动跳过 doc/、script/、.git/ 等无关内容，在 dist/ 下生成可直接刷入的
 Magisk 模块 zip。
 
 用法：
@@ -50,7 +50,7 @@ RELEASE_BASE = "https://github.com/imRoxy2222/ColorOS17PerfectIcon/releases"
 # 整个目录跳过（按目录名，任意层级匹配）
 EXCLUDE_DIRS = {
     ".git", ".idea", ".vscode", ".trae", "__pycache__",
-    "code", "doc", "dist", "script", "build",
+    "doc", "dist", "script", "build",
 }
 
 # 指定文件名跳过
