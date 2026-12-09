@@ -126,7 +126,8 @@ uv sync
 
 GPU 使用独立的 `onnxruntime-gpu` 环境；`uv sync` / `uv run` 会按 `uv.lock` 恢复
 CPU 版，因此启用 GPU 后请改用 `bash gpu.sh`。面板里的「使用 GPU」默认已勾选，
-没有 CUDA 或未装 `onnxruntime-gpu` 时会自动回退 CPU：
+没有 CUDA 或未装 `onnxruntime-gpu` 时会自动回退 CPU。已有 `.venv` 时面板直接复用
+该环境，不会触发 `uv sync` 覆盖 GPU 包：
 
 ```bash
 cd script/iconforge

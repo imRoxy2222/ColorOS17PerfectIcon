@@ -391,9 +391,14 @@ def runner_command(action_id, values):
                 raise ValueError("未找到 bash，无法使用 GPU 模式")
             cmd = ["bash", "gpu.sh", "-m", "panel.runner", action_id, payload]
         else:
-            if shutil.which("uv") is None:
-                raise ValueError("未找到 uv，请先在 script/iconforge 下执行 uv sync")
-            cmd = ["uv", "run", "python", "-m", "panel.runner", action_id, payload]
+            venv_python = ICONFORGE / ".venv" / "bin" / "python"
+            if venv_python.is_file():
+                # 直接用现有环境，避免 uv run 按 uv.lock 重装 CPU 版 onnxruntime
+                cmd = [str(venv_python), "-m", "panel.runner", action_id, payload]
+            else:
+                if shutil.which("uv") is None:
+                    raise ValueError("未找到 iconforge 环境，请先在 script/iconforge 下执行 uv sync")
+                cmd = ["uv", "run", "python", "-m", "panel.runner", action_id, payload]
         cwd = ICONFORGE
     else:
         cmd = [sys.executable, "-m", "panel.runner", action_id, payload]
