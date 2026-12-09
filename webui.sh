@@ -7,6 +7,8 @@ STATE_DIR=/data/adb/ColorOS17PerfectIcon
 LOG_FILE="$STATE_DIR/webui.log"
 DONE_FILE="$STATE_DIR/job.done"
 LOCK_FILE="$STATE_DIR/job.lock"
+CHECK_LOCK="$STATE_DIR/check.lock"
+CHECK_RESULT="$STATE_DIR/icon-check.conf"
 STATE_FILE="$STATE_DIR/icon-state.conf"
 REPO_BASE=https://github.com/imRoxy2222/ColorOS17PerfectIcon
 
@@ -173,15 +175,71 @@ _icon_check() {
   return 0
 }
 
+# 检查任务独立于安装/同步任务，避免联网检查占用 job.lock 阻塞状态查询
+check_pid() {
+  [ -f "$CHECK_LOCK" ] || return 1
+  _cp=$(tr -d ' \r\n' < "$CHECK_LOCK" 2>/dev/null)
+  case "$_cp" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  echo "$_cp"
+}
+
+# 图标包检查：有缓存直接返回；没有则后台联网检查，调用方轮询 CHECKING
 cmd_check() {
-  _ck_tmp="$STATE_DIR/.check.$$"
+  _ck_force=${1:-}
   mkdir -p "$STATE_DIR" 2>/dev/null
-  rm -rf "$_ck_tmp"
-  mkdir -p "$_ck_tmp" 2>/dev/null || { echo "ERR=tmp"; return 1; }
-  _icon_check "$_ck_tmp"
-  _ck_rc=$?
-  rm -rf "$_ck_tmp"
-  return $_ck_rc
+
+  _ck_pid=$(check_pid 2>/dev/null)
+  _ck_alive=0
+  [ -n "$_ck_pid" ] && [ -d "/proc/$_ck_pid" ] && _ck_alive=1
+  if [ "$_ck_alive" = 0 ]; then
+    rm -f "$CHECK_LOCK"
+    # 清理上次被中断留下的临时目录
+    rm -rf "$STATE_DIR"/.check.*
+  fi
+
+  # 5 分钟内的结果直接复用，避免每次打开 WebUI 都联网
+  if [ "$_ck_force" != force ] && [ -f "$CHECK_RESULT" ]; then
+    _ck_ts=$(conf_get "$CHECK_RESULT" CHECKED_AT)
+    case "$_ck_ts" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ $(( $(date +%s) - _ck_ts )) -lt 300 ]; then
+          cat "$CHECK_RESULT"
+          if [ "$_ck_alive" = 1 ]; then echo "CHECKING=1"; else echo "CHECKING=0"; fi
+          return 0
+        fi
+        ;;
+    esac
+  fi
+
+  if [ "$_ck_alive" = 1 ]; then
+    [ -f "$CHECK_RESULT" ] && cat "$CHECK_RESULT"
+    echo "CHECKING=1"
+    return 0
+  fi
+
+  # 后台检查：立即返回，前端轮询；临时目录由后台任务自己创建和清理
+  setsid sh -c '
+    echo $$ > "$0"
+    tmp="$2.$$"
+    rm -rf "$tmp"
+    mkdir -p "$tmp" || exit 1
+    sh "$1" _check "$tmp" > "$tmp/out" 2>&1
+    {
+      cat "$tmp/out"
+      echo "CHECKED_AT=$(date +%s)"
+    } > "$3.tmp"
+    mv -f "$3.tmp" "$3"
+    rm -rf "$tmp"
+    rm -f "$0"
+  ' "$CHECK_LOCK" "$MODDIR/webui.sh" "$STATE_DIR/.check" "$CHECK_RESULT" \
+    </dev/null >/dev/null 2>&1 &
+
+  [ -f "$CHECK_RESULT" ] && cat "$CHECK_RESULT"
+  echo "CHECKING=1"
+  return 0
 }
 
 # 桌面应用：只有带 LAUNCHER 入口的应用才需要图标，
@@ -592,11 +650,12 @@ case "$1" in
   log) cmd_log ;;
   labels) cmd_labels ;;
   cancel) cmd_cancel ;;
-  check) cmd_check ;;
+  check) cmd_check "$2" ;;
   update-icons) cmd_update_icons ;;
   _install) cmd__install "$2" ;;
   _syncfull) run_sync full ;;
   _updateicons) cmd__updateicons ;;
+  _check) _icon_check "$2" ;;
   *)
     echo "usage: webui.sh status|labels|check|update-icons|install base|install morph|sync incremental|sync full|restart|cancel|log"
     exit 2

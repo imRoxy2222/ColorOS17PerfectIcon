@@ -315,6 +315,10 @@
     return out;
   }
 
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
   async function checkIcons(manual) {
     if (!hasKsu() || state.checkingIcons) return;
     if (state.status.ARCHIVE_ICONS !== "1") {
@@ -329,8 +333,22 @@
       btn.innerHTML = '<span class="spin"></span>检查中';
     }
     try {
-      var res = await exec(CMD + "check");
-      state.iconCheck = parseCheck(res.stdout || "");
+      // 后端直接返回缓存并启动后台检查，前端轮询，避免阻塞状态查询
+      var res = await exec(CMD + "check" + (manual ? " force" : ""));
+      var c = parseCheck(res.stdout || "");
+      state.iconCheck = c;
+      renderIcons();
+      for (var i = 0; c.CHECKING === "1" && i < 80; i++) {
+        await sleep(1500);
+        res = await exec(CMD + "check");
+        c = parseCheck(res.stdout || "");
+        state.iconCheck = c;
+        renderIcons();
+      }
+      if (c.CHECKING === "1") {
+        state.iconCheck = { ERR: "timeout" };
+        if (manual) toast("检查超时，请稍后重试");
+      }
     } catch (e) {
       state.iconCheck = { ERR: String(e && e.message ? e.message : e) };
       if (manual) toast("检查更新失败");
@@ -369,6 +387,13 @@
       badge.textContent = "未检查";
       badge.className = "badge plain";
       desc.textContent = "当前图标包 v" + local + "，点击检查是否有新图标包。";
+      bUpdate.style.display = "none";
+      return;
+    }
+    if (c.CHECKING === "1") {
+      badge.textContent = "检查中";
+      badge.className = "badge plain";
+      desc.textContent = "正在后台检查图标包更新，不影响其他操作…";
       bUpdate.style.display = "none";
       return;
     }
