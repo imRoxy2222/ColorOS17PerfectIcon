@@ -4,7 +4,7 @@
 #
 # 用法：
 #   . icon_sync.sh
-#   extract_icons <图标归档> <目标目录> [full|incremental] [包名列表文件]
+#   extract_icons <图标归档> <目标目录> [full|incremental] [包名列表文件] [quiet]
 #   sync_icons    <源目录>   <目标目录> [full|incremental] [包名列表文件]
 #
 # 说明：包名列表建议由调用方只取一次后传入，避免在 ColorOS 上反复调用 pm。
@@ -473,6 +473,7 @@ extract_icons() {
   _dst=$2
   _mode=${3:-full}
   _given=${4:-}
+  _quiet=${5:-0}
   # 本次实际解压的应用数，供调用方判断是否需要补回 rec_night
   _sync_extracted=0
 
@@ -533,7 +534,7 @@ extract_icons() {
   $_uz -o -d "$_dst" "$_arc" "$@" >/dev/null 2>&1
   _sync_extracted=$_cnt
 
-  _sync_msg "- 已为 $_cnt 个应用解压图标"
+  [ "$_quiet" = 1 ] || _sync_msg "- 已为 $_cnt 个应用解压图标"
 }
 
 sync_icons() {

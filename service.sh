@@ -29,7 +29,7 @@ done
 extract_icons "$MODDIR/icons.zip" "$SOURCE_ICONS" incremental "$PKG_LIST"
 _extracted_total=${_sync_extracted:-0}
 if [ -f "$MODDIR/morph.enabled" ] && [ -f "$MORPH_ARCHIVE" ]; then
-  extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" incremental "$PKG_LIST"
+  extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" incremental "$PKG_LIST" 1
   _extracted_total=$((_extracted_total + ${_sync_extracted:-0}))
 fi
 

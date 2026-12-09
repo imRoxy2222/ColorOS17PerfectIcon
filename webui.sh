@@ -315,7 +315,7 @@ run_sync() {
   echo "- 正在解压图标"
   extract_icons "$ICON_ARCHIVE" "$SOURCE_ICONS" "$_mode" "$_pkgfile" || true
   if [ -f "$MODDIR/morph.enabled" ] && [ -f "$MORPH_ARCHIVE" ]; then
-    extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" "$_mode" "$_pkgfile" || true
+    extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" "$_mode" "$_pkgfile" 1 || true
     _uz=$(_sync_unzip)
     [ -n "$_uz" ] && $_uz -o -d "$SOURCE_ICONS" "$MORPH_ARCHIVE" morph_icons_whitelist.xml >/dev/null 2>&1
   fi

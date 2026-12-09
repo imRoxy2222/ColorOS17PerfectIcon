@@ -112,7 +112,7 @@ if [ "$want_icons" = 1 ] && [ -f "$ICON_ARCHIVE" ]; then
   ui_print "- 正在解压本机已安装应用的图标"
   extract_icons "$ICON_ARCHIVE" "$SOURCE_ICONS" full "$PKG_LIST"
   if [ "$want_morph" = 1 ] && [ -f "$MORPH_ARCHIVE" ]; then
-    extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" full "$PKG_LIST"
+    extract_icons "$MORPH_ARCHIVE" "$SOURCE_ICONS" full "$PKG_LIST" 1
     # 白名单是归档根目录文件，不在按包名解压的范围内，单独解出
     _uz=$(_sync_unzip)
     [ -n "$_uz" ] && $_uz -o -d "$SOURCE_ICONS" "$MORPH_ARCHIVE" morph_icons_whitelist.xml >/dev/null 2>&1
