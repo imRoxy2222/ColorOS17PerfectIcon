@@ -59,18 +59,23 @@ if [ "$need_icons" = 1 ]; then
   esac
 fi
 
-# 异形图标库：默认跳过，只有装主库时才询问
+# 异形图标库：内置归档直接启用；只有需要下载时才询问
 want_morph=0
 if [ "$want_icons" = 1 ] && [ "$morph_available" = 1 ]; then
   case "$(conf_choice MORPH)" in
     0) want_morph=0 ;;
     1) want_morph=1 ;;
     *)
-      ui_print "- 异形图标库（1x2/2x1/2x2 大图标，约 57 MB）"
-      ui_print "- 音量上 = 下载，音量下 = 跳过"
-      ui_print "- 10 秒无操作默认跳过"
-      sleep 1
-      ask_download no "$MODPATH/.key-morph" && want_morph=1
+      if [ -f "$MORPH_ARCHIVE" ]; then
+        # 完整模块已内置异形库，不再提示“下载”
+        want_morph=1
+      else
+        ui_print "- 异形图标库（1x2/2x1/2x2 大图标，约 57 MB）"
+        ui_print "- 音量上 = 下载，音量下 = 跳过"
+        ui_print "- 10 秒无操作默认跳过"
+        sleep 1
+        ask_download no "$MODPATH/.key-morph" && want_morph=1
+      fi
       ;;
   esac
 fi
