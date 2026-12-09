@@ -78,6 +78,9 @@ def main(argv=None) -> int:
                         help="并行进程数，0=自动（GPU 默认 3，CPU 默认最多 8）")
     parser.add_argument("--dry-run", action="store_true", help="只分析，不写素材")
     parser.add_argument("--quiet", action="store_true", help="只输出错误")
+    parser.add_argument("--source", help="透传给爬虫：榜单来源（提供后不交互）")
+    parser.add_argument("--category", help="透传给爬虫：分类名；'全部' 或空表示所有分类")
+    parser.add_argument("--count", type=int, help="透传给爬虫：每个分类爬取数量")
     args = parser.parse_args(argv)
 
     if args.adapt_only:
@@ -85,8 +88,15 @@ def main(argv=None) -> int:
     else:
         output = str(Path(args.output).expanduser())
         print(f"爬取输出目录: {output}")
+        crawl_args = ["-o", output]
+        if args.source is not None:
+            crawl_args += ["--source", args.source]
+        if args.category is not None:
+            crawl_args += ["--category", args.category]
+        if args.count is not None:
+            crawl_args += ["--count", str(args.count)]
         try:
-            code = crawler.main(["-o", output])
+            code = crawler.main(crawl_args)
         except KeyboardInterrupt:
             print("\n已取消。")
             return 130

@@ -517,11 +517,17 @@ def _download_icon_logged(app_dir: str, icon_url: str, name: str) -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="爬取 AppMarket 榜单数据（当前支持 OPPO 软件榜）")
     parser.add_argument("-o", "--output", default="/tmp", help="输出根目录，默认 /tmp")
+    parser.add_argument("--source", help="榜单来源（当前仅支持 OPPO），提供后跳过交互")
+    parser.add_argument("--category", help="分类名；'全部' 或空表示所有分类，提供后跳过交互")
+    parser.add_argument("--count", type=int, help="每个分类爬取数量，提供后跳过交互")
     args = parser.parse_args(argv)
 
     print("AppMarket 榜单爬取")
-    source_index = ask_choice("请选择榜单来源:", list(SOURCES))
-    source = SOURCES[source_index]
+    if args.source:
+        source = args.source.strip()
+    else:
+        source_index = ask_choice("请选择榜单来源:", list(SOURCES))
+        source = SOURCES[source_index]
     if source != "OPPO":
         print(f"\n当前仅支持 OPPO 来源，{source} 将在后续版本加入。")
         return 1
@@ -534,18 +540,38 @@ def main(argv=None) -> int:
         print(f"获取分类失败: {error}")
         return 1
 
-    category_index = ask_choice(
-        "请选择软件类型（0 = 全部）:",
-        ["全部"] + [category.name for category in categories],
-    )
-    if category_index == 0:
-        selected = categories
-        all_mode = True
+    if args.category is not None:
+        _category = args.category.strip()
+        if _category in ("", "全部"):
+            selected = categories
+            all_mode = True
+        else:
+            selected = [c for c in categories if c.name == _category]
+            if not selected:
+                print(f"未找到分类「{_category}」，可用分类：")
+                for c in categories:
+                    print(f"  - {c.name}")
+                return 1
+            all_mode = False
     else:
-        selected = [categories[category_index - 1]]
-        all_mode = False
+        category_index = ask_choice(
+            "请选择软件类型（0 = 全部）:",
+            ["全部"] + [category.name for category in categories],
+        )
+        if category_index == 0:
+            selected = categories
+            all_mode = True
+        else:
+            selected = [categories[category_index - 1]]
+            all_mode = False
 
-    limit = ask_count()
+    if args.count is not None:
+        if args.count <= 0:
+            print("数量必须大于 0。")
+            return 1
+        limit = args.count
+    else:
+        limit = ask_count()
     if all_mode:
         print(f"\n将爬取全部 {len(categories)} 个分类，每个分类 {limit} 个软件。")
     else:
