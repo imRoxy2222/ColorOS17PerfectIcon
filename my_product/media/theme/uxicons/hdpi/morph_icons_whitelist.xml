@@ -840,4 +840,5 @@
     <package_name>com.android.documentsui<morph>1</morph></package_name>
     <package_name>com.app.market<morph>1</morph></package_name>
     <package_name>com.boxproxy.box<morph>1</morph></package_name>
+    <package_name>com.droiddeck.launcher<morph>1</morph></package_name>
 </filter-conf>
