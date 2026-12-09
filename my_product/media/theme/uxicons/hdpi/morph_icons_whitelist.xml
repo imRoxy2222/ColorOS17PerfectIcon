@@ -837,4 +837,5 @@
     <package_name>tw.nekomimi.nekogram<morph>1</morph></package_name>
     <package_name>cn.com.whty.cqt<morph>1</morph></package_name>
     <package_name>com.aistra.hail<morph>1</morph></package_name>
+    <package_name>com.android.documentsui<morph>1</morph></package_name>
 </filter-conf>
