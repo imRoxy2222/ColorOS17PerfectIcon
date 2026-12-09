@@ -8,6 +8,7 @@ let lastState = "idle";
 let categoryNames = null;
 let categoryError = "";
 let categoryLoading = false;
+let categoryNextTry = 0;
 
 const LOG_STATE_KEY = "panelLogState";
 const logState = { open: true, pinned: true };
@@ -329,7 +330,7 @@ function stopPolling() {
 }
 
 async function loadCategories() {
-  if (!categoryLoading && categoryNames === null && !categoryError) {
+  if (!categoryLoading && categoryNames === null && Date.now() >= categoryNextTry) {
     categoryLoading = true;
     try {
       const data = await fetchJSON("/api/categories");
@@ -338,8 +339,10 @@ async function loadCategories() {
         throw new Error(data.error || "未获取到分类");
       }
       categoryNames = names;
+      categoryError = "";
     } catch (error) {
       categoryError = error.message || String(error);
+      categoryNextTry = Date.now() + 10000;
     } finally {
       categoryLoading = false;
     }

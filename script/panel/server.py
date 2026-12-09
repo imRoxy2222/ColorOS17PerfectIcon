@@ -129,7 +129,10 @@ class Handler(BaseHTTPRequestHandler):
         now = time.time()
         ttl = 600 if CATEGORIES["data"] else 60
         if now - CATEGORIES["at"] < ttl:
-            return self._json(200, CATEGORIES)
+            return self._json(200, {
+                "categories": CATEGORIES["data"],
+                "error": CATEGORIES["error"],
+            })
 
         try:
             if str(BASE) not in sys.path:
@@ -139,7 +142,10 @@ class Handler(BaseHTTPRequestHandler):
             CATEGORIES.update(at=now, data=names, error="")
         except Exception as exc:
             CATEGORIES.update(at=now, data=[], error=str(exc))
-        return self._json(200, CATEGORIES)
+        return self._json(200, {
+            "categories": CATEGORIES["data"],
+            "error": CATEGORIES["error"],
+        })
 
     def _review(self, parsed):
         query = parse_qs(parsed.query)
