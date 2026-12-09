@@ -842,4 +842,13 @@
     <package_name>com.boxproxy.box<morph>1</morph></package_name>
     <package_name>com.droiddeck.launcher<morph>1</morph></package_name>
     <package_name>com.futuremark.dmandroid.application<morph>1</morph></package_name>
+    <package_name>com.rosan.installer.x.revived<morph>1</morph></package_name>
+    <package_name>com.xjcheng.musictageditor<morph>1</morph></package_name>
+    <package_name>gr.nikolasspyr.integritycheck<morph>1</morph></package_name>
+    <package_name>io.github.imroxy2222.ColorOS17PerfectIcon<morph>1</morph></package_name>
+    <package_name>io.washy.sm8750.tuner<morph>1</morph></package_name>
+    <package_name>me.weishu.kernelsu<morph>1</morph></package_name>
+    <package_name>net.sshnuke.dsu.MotionSource<morph>1</morph></package_name>
+    <package_name>org.lsposed.manager<morph>1</morph></package_name>
+    <package_name>org.yy.electrician<morph>1</morph></package_name>
 </filter-conf>

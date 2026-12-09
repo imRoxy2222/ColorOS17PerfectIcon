@@ -4541,4 +4541,8 @@
     <icon name="cn.com.whty.cqt" package="cn.com.whty.cqt"/>
     <icon name="com.app.market" package="com.app.market"/>
     <icon name="com.droiddeck.launcher" package="com.droiddeck.launcher"/>
+    <icon name="io.github.imroxy2222.ColorOS17PerfectIcon" package="io.github.imroxy2222.ColorOS17PerfectIcon"/>
+    <icon name="io.washy.sm8750.tuner" package="io.washy.sm8750.tuner"/>
+    <icon name="net.sshnuke.dsu.MotionSource" package="net.sshnuke.dsu.MotionSource"/>
+    <icon name="org.yy.electrician" package="org.yy.electrician"/>
 </iconinfo>
