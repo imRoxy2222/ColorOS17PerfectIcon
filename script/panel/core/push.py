@@ -4,9 +4,9 @@
 流程：打包模块 zip → 检查 adb 是否已有设备 → 没有则连接到下面配置的地址 →
 推送 zip 到手机 Download 目录。
 
-用法：
-    python3 script/推送到手机.py
-    python3 script/推送到手机.py -q   # 打包时不打印文件清单
+用法（在仓库根目录执行；日常请用面板「构建 → 打包并推送到手机」）：
+    PYTHONPATH=script python3 -m panel.core.push
+    PYTHONPATH=script python3 -m panel.core.push -q   # 打包时不打印文件清单
 
 改手机地址 / 推送目录时，直接改下面的全局变量。
 """
@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -24,17 +23,13 @@ ADB_ADDRESS = "192.168.2.140:33445"
 REMOTE_DIR = "/sdcard/Download"
 # ====================
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_DIR = ROOT / "script"
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def load_packer():
-    """载入同目录的打包脚本，复用它的命名和打包逻辑。"""
-    path = SCRIPT_DIR / "打包成magisk模块.py"
-    spec = importlib.util.spec_from_file_location("magisk_packer", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """复用 panel.core.pack 的命名和打包逻辑。"""
+    from . import pack
+    return pack
 
 
 def default_output(packer) -> Path:

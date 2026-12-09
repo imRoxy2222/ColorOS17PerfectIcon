@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """收敛 hdpi 下的重复图标：rec_night 走 night_fill，其余走 dedupe_blobs。
 
-用法：
-    python3 script/生成图标去重清单.py --dry-run   # 只看统计，不改文件
-    python3 script/生成图标去重清单.py             # 实际删除并生成清单
+用法（在仓库根目录执行；日常请用面板「维护 → 生成去重清单」）：
+    PYTHONPATH=script python3 -m panel.core.dedupe --dry-run   # 只看统计，不改文件
+    PYTHONPATH=script python3 -m panel.core.dedupe             # 实际删除并生成清单
 
 处理规则：
     rec_night*.png 与同目录 recfg*.png 完全相同 -> 记入 night_fill.list，
@@ -21,7 +21,7 @@ import hashlib
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 ICON_ROOT = ROOT / "my_product" / "media" / "theme" / "uxicons" / "hdpi"
 NIGHT_LIST = ROOT / "my_product" / "media" / "theme" / "uxicons" / "night_fill.list"
 BLOB_DIR = ROOT / "dedupe_blobs"

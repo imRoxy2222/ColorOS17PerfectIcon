@@ -2,7 +2,7 @@
 # 用 .venv 内的 Python 运行（绕过 uv sync），并补齐 pip 安装的 CUDA/cuDNN 动态库。
 # 用法：
 #   ./gpu.sh -c "import onnxruntime as o; print(o.get_available_providers())"
-#   ./gpu.sh 一键爬取并适配.py --adapt-only /tmp/icons
+#   PYTHONPATH=.. ./gpu.sh -m panel.core.adapt --adapt-only /tmp/icons
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

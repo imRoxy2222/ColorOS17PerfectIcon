@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """A/B 评测：用不同显著性模型跑同一批图标，生成对比报告。
 
-用法（在 script/iconforge 下）：
-    uv run python 评测.py --apps ../../my_product/media/theme/uxicons/hdpi --limit 30
-    uv run python 评测.py --apps crawl_out/OPPO --models isnet,birefnet-lite,u2net
+用法（在 script/iconforge 下；日常请用面板「评测 → 模型评测」）：
+    PYTHONPATH=.. uv run python -m panel.core.eval --apps ../../my_product/media/theme/uxicons/hdpi --limit 30
+    PYTHONPATH=.. uv run python -m panel.core.eval --apps crawl_out/OPPO --models isnet,birefnet-lite,u2net
 
 输出：
     crawl_out_eval/<模型>/<包名>/        每个模型的 13 个素材
@@ -23,8 +23,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-BASE = Path(__file__).resolve().parent
-sys.path.insert(0, str(BASE))
+ICONFORGE = Path(__file__).resolve().parents[2] / "iconforge"
+sys.path.insert(0, str(ICONFORGE))
 
 from iconforge import imaging as im  # noqa: E402
 from iconforge.pipeline import collect_targets, process_icon  # noqa: E402
@@ -105,7 +105,7 @@ def main(argv=None) -> int:
     parser.add_argument("--models", default="birefnet-lite,isnet,u2net",
                         help="逗号分隔的模型别名或 ONNX 路径")
     parser.add_argument("--limit", type=int, default=0, help="每个模型最多评测多少个应用")
-    parser.add_argument("--out", default=str(BASE / "crawl_out_eval"), help="评测输出目录")
+    parser.add_argument("--out", default=str(ICONFORGE / "crawl_out_eval"), help="评测输出目录")
     args = parser.parse_args(argv)
 
     targets = collect_targets(args.apps)

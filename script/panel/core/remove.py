@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """删除某个应用的图标适配。
 
-用法：
-    python3 script/删除图标适配.py com.example.app --dry-run
-    python3 script/删除图标适配.py com.example.app
+用法（在仓库根目录执行；日常请用面板「维护 → 删除图标适配」）：
+    PYTHONPATH=script python3 -m panel.core.remove com.example.app --dry-run
+    PYTHONPATH=script python3 -m panel.core.remove com.example.app
 
 会清理：
     hdpi/<包名> 及 <包名>.<Activity> 素材目录
@@ -21,7 +21,7 @@ import argparse
 import shutil
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 ICON_ROOT = ROOT / "my_product" / "media" / "theme" / "uxicons" / "hdpi"
 THEME = ROOT / "my_product" / "media" / "theme"
 ALL_APPS = THEME / "allApps.xml"

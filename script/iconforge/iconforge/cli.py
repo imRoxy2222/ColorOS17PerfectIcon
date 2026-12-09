@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """命令行入口。
 
-用法：
-    python3 run.py path/to/icon.png
-    python3 run.py path/to/视频播放              # 递归处理 */icon.*
-    python3 run.py --dry-run icon.png           # 只分析不写文件
-    python3 run.py --no-saliency dir            # 关闭 U²-Net，仅用启发式
+用法（在 script/iconforge 下；日常请用面板「采集与生成 → 处理单个图标」）：
+    uv run python -m iconforge.cli path/to/icon.png
+    uv run python -m iconforge.cli path/to/视频播放              # 递归处理 */icon.*
+    uv run python -m iconforge.cli --dry-run icon.png           # 只分析不写文件
+    uv run python -m iconforge.cli --no-saliency dir            # 关闭 U²-Net，仅用启发式
 """
 
 import argparse

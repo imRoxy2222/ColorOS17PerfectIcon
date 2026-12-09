@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColorOS 图标脚本面板</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">ColorOS 图标脚本面板</div>
+  <div class="jobbar">
+    <span id="jobState" class="badge idle">空闲</span>
+    <span id="jobAction" class="muted"></span>
+    <button id="cancelBtn" class="btn danger" hidden>取消任务</button>
+  </div>
+</header>
+
+<main id="app" class="app"><p class="muted">加载中…</p></main>
+
+<section class="log-card">
+  <div class="log-head">
+    <h2>任务日志</h2>
+    <span id="jobMeta" class="muted"></span>
+  </div>
+  <pre id="log" class="log"></pre>
+</section>
+
+<datalist id="categories"></datalist>
+<script src="/app.js"></script>
+</body>
+</html>

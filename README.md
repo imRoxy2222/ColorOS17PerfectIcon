@@ -48,13 +48,12 @@ ColorOS17PerfectIcon/
 ├── overlay/                    # 静态 RRO（activity-alias 等场景）
 │   ├── targets.txt             # RRO 名 → 目标包名
 │   └── *.apk.bin
-├── script/                     # Python 脚本
-│   ├── 打包成magisk模块.py      # 打包模块 zip（图标归档可外置为安装时下载）
-│   ├── 生成图标去重清单.py      # 收敛重复 PNG，维护 dedupe.list / night_fill.list
-│   ├── 删除图标适配.py          # 删除某个应用的适配并登记到 removed.list
-│   ├── 检查图标适配.py          # 检查素材目录是否已登记到各 XML
-│   ├── LabelDump.java          # labels.dex 源码：解析应用名，编译方法见文件头
-│   └── 推送到手机.py            # 打包后通过 adb 推送到手机 Download
+├── script/                     # 维护脚本与管理面板
+│   ├── 管理面板.py              # 本地管理面板入口（http://127.0.0.1:8780）
+│   ├── 打包成magisk模块.py      # CI 入口：打包模块 zip（逻辑在 panel/core/pack.py）
+│   ├── panel/                  # 管理面板：Web 界面 + 各操作核心逻辑
+│   ├── iconforge/              # 图标素材生成工程（uv）
+│   └── LabelDump.java          # labels.dex 源码：解析应用名，编译方法见文件头
 ├── my_product/media/theme/     # 模块主体
 │   ├── allApps.xml             # 图标名 ↔ 包名 映射
 │   ├── drawableMapping.xml     # 重绘包名清单，安装/开机时按已安装应用自动补齐
@@ -118,30 +117,31 @@ ColorOS17PerfectIcon/
 
 ## 构建
 
-模块：
+日常的打包、推送、去重、检查都在管理面板里操作：
+
+```bash
+python3 script/管理面板.py
+# 浏览器打开 http://127.0.0.1:8780
+```
+
+面板「构建」可打包或打包并推送到手机；CI 与命令行等价写法：
 
 ```bash
 python3 script/打包成magisk模块.py              # 输出 dist/ColorOSPerfectIcon-<commit数>.zip（内置图标）
 python3 script/打包成magisk模块.py -o out.zip   # 指定输出
 python3 script/打包成magisk模块.py --split --payload icons.bin --tag <tag> -o out.zip
                                                 # 图标外置，安装时下载（CI 发布用）
-python3 script/推送到手机.py                    # 打包并 adb 推送到手机 Download
 ```
 
-新增或修改图标后，先收敛重复素材并检查登记：
-
-```bash
-python3 script/生成图标去重清单.py --dry-run
-python3 script/生成图标去重清单.py
-python3 script/检查图标适配.py --assets --pkg <包名关键词>
-```
+新增或修改图标后，在面板「维护」里先跑「生成去重清单」，再跑「检查图标适配」；
+命令行等价写法见 [script/README.md](script/README.md)。
 
 Release 产物名与本地打包不同，统一为 `ColorOS17PerfectIcon_<提交数>_apps<应用数>.zip`，
 由 [发布流程](doc/发布流程.md) 中的 GitHub Actions 生成。
 
 ## 致谢
 
-- [AppMarket](https://gitlab.com/FengGuan/AppMarket)：`script/自动爬取排行榜应用图标.py` 的榜单接口与签名协议参考该项目实现。
+- [AppMarket](https://gitlab.com/FengGuan/AppMarket)：`script/panel/core/crawl.py` 的榜单接口与签名协议参考该项目实现。
 - [colorosicons](https://github.com/zopulus/colorosicons)：`script/iconforge` 参考该项目实现。
 
 ## 许可证

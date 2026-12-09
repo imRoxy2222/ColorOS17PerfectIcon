@@ -6,8 +6,8 @@
 <分类>/<包名> 或直接平铺 <包名> 的目录结构。
 
 用法：
-    python3 script/审核图标.py [--port 8770] [--src /tmp/crawl_out]
-然后浏览器打开 http://localhost:8770
+    PYTHONPATH=script python3 -m panel.core.review_core [--port 8770] [--src /tmp/crawl_out]
+日常请用面板「审核 → 图标审核」，已并入主面板，不再单独起端口。
 """
 
 import argparse
@@ -25,7 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[3]
+SCRIPT = Path(__file__).resolve().parents[2]
 UX = REPO / "my_product/media/theme/uxicons/hdpi"
 THEME = REPO / "my_product/media/theme"
 ALL_APPS = THEME / "allApps.xml"
@@ -207,7 +208,9 @@ def same_as_repo(group, pkg):
 
 
 def run(cmd):
-    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(SCRIPT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, env=env)
     out = (r.stdout or "") + (r.stderr or "")
     try:
         with open("/tmp/icon_review.log", "a", encoding="utf-8") as f:
@@ -358,11 +361,11 @@ def apply_decision(group, pkg, choice):
 
     strip_list_entries(pkg)
 
-    code, out = run([sys.executable, "script/生成图标去重清单.py"])
+    code, out = run([sys.executable, "-m", "panel.core.dedupe"])
     if code != 0:
         return False, "去重失败：\n" + out
     code, out = run(
-        [sys.executable, "script/检查图标适配.py", "--assets", "--pkg", pkg]
+        [sys.executable, "-m", "panel.core.check", "--assets", "--pkg", pkg]
     )
     if code != 0:
         return False, "校验未通过：\n" + out

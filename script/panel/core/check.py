@@ -6,11 +6,11 @@
 morph_icons_whitelist.xml。drawableMapping.xml 由安装/开机脚本按已安装
 应用自动补齐，不需要手工登记。
 
-用法：
-    python3 script/检查图标适配.py                 # 检查全部目录
-    python3 script/检查图标适配.py --pkg 关键词     # 只检查名字包含关键词的目录
-    python3 script/检查图标适配.py --assets        # 额外检查 1×1 三件套是否齐全
-    python3 script/检查图标适配.py --strict        # 警告也视为失败
+用法（在仓库根目录执行；日常请用面板「维护 → 检查图标适配」）：
+    PYTHONPATH=script python3 -m panel.core.check                 # 检查全部目录
+    PYTHONPATH=script python3 -m panel.core.check --pkg 关键词     # 只检查名字包含关键词的目录
+    PYTHONPATH=script python3 -m panel.core.check --assets        # 额外检查 1×1 三件套是否齐全
+    PYTHONPATH=script python3 -m panel.core.check --strict        # 警告也视为失败
 
 退出码：0 = 通过；1 = 有错误（--strict 时警告也算错误）。
 """
@@ -22,7 +22,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 THEME = ROOT / "my_product" / "media" / "theme"
 HDPI = THEME / "uxicons" / "hdpi"
 NIGHT_FILL = THEME / "uxicons" / "night_fill.list"
