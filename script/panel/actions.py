@@ -400,6 +400,7 @@ def runner_command(action_id, values):
         cwd = BASE
     env = os.environ.copy()
     env["PYTHONPATH"] = str(BASE) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONUNBUFFERED"] = "1"
     return cmd, cwd, env
 
 

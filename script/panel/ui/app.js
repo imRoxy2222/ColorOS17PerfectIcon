@@ -311,7 +311,7 @@ async function pollOnce() {
       stopPolling();
     }
   } catch (error) {
-    stopPolling();
+    // 单次请求失败不停止轮询，避免任务结束后界面一直停在「运行中」
     $("jobMeta").textContent = `状态获取失败：${error.message || error}`;
   }
 }
