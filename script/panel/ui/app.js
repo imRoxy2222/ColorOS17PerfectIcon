@@ -1,10 +1,19 @@
 "use strict";
 
 let SCHEMA = { groups: [], actions: [] };
+let activeGroup = null;
 let offset = 0;
 let pollTimer = null;
 let lastState = "idle";
 let categoriesLoaded = false;
+
+const GROUP_DESC = {
+  "采集与生成": "爬取榜单、生成或补全图标素材",
+  "审核": "逐条预览图标，确认后自动提交",
+  "维护": "检查登记、收敛重复素材、删除适配",
+  "构建": "打包模块，或打包后推送到手机",
+  "评测": "对比不同显著性模型的生成效果",
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,24 +155,53 @@ function renderAction(action) {
   return card;
 }
 
-function render() {
-  const app = $("app");
-  app.innerHTML = "";
+function renderNav() {
+  const nav = $("nav");
+  nav.innerHTML = "";
   SCHEMA.groups.forEach((group) => {
-    const actions = SCHEMA.actions.filter((action) => action.group === group);
-    if (!actions.length) {
+    const count = SCHEMA.actions.filter((action) => action.group === group).length;
+    if (!count) {
       return;
     }
-    const section = document.createElement("section");
-    section.className = "group";
-    const title = document.createElement("h2");
-    title.textContent = group;
-    const grid = document.createElement("div");
-    grid.className = "grid";
-    actions.forEach((action) => grid.appendChild(renderAction(action)));
-    section.append(title, grid);
-    app.appendChild(section);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "nav-item" + (group === activeGroup ? " active" : "");
+    button.innerHTML = `<span>${esc(group)}</span><span class="count">${count}</span>`;
+    button.addEventListener("click", () => {
+      if (activeGroup === group) {
+        return;
+      }
+      activeGroup = group;
+      renderNav();
+      renderPage();
+    });
+    nav.appendChild(button);
   });
+}
+
+function renderPage() {
+  const app = $("app");
+  app.innerHTML = "";
+  $("pageTitle").textContent = activeGroup || "脚本面板";
+  $("pageDesc").textContent = GROUP_DESC[activeGroup] || "";
+
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  SCHEMA.actions
+    .filter((action) => action.group === activeGroup)
+    .forEach((action) => grid.appendChild(renderAction(action)));
+  app.appendChild(grid);
+}
+
+function render() {
+  const firstGroup = SCHEMA.groups.find((group) =>
+    SCHEMA.actions.some((action) => action.group === group)
+  );
+  if (!activeGroup || !SCHEMA.groups.includes(activeGroup)) {
+    activeGroup = firstGroup || null;
+  }
+  renderNav();
+  renderPage();
 }
 
 async function runAction(action, values) {
@@ -269,6 +307,8 @@ async function load() {
       startPolling();
     }
   } catch (error) {
+    $("pageTitle").textContent = "加载失败";
+    $("pageDesc").textContent = "";
     $("app").innerHTML = `<p class="muted">加载失败：${esc(error.message || error)}</p>`;
   }
 }

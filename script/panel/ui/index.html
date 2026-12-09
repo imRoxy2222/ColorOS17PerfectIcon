@@ -7,24 +7,36 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">ColorOS 图标脚本面板</div>
-  <div class="jobbar">
-    <span id="jobState" class="badge idle">空闲</span>
-    <span id="jobAction" class="muted"></span>
-    <button id="cancelBtn" class="btn danger" hidden>取消任务</button>
-  </div>
-</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">ColorOS 图标面板</div>
+    <nav id="nav" class="nav"></nav>
+  </aside>
 
-<main id="app" class="app"><p class="muted">加载中…</p></main>
+  <div class="main">
+    <header class="topbar">
+      <div class="head-text">
+        <h1 id="pageTitle">加载中…</h1>
+        <p id="pageDesc" class="muted"></p>
+      </div>
+      <div class="jobbar">
+        <span id="jobState" class="badge idle">空闲</span>
+        <span id="jobAction" class="muted"></span>
+        <button id="cancelBtn" class="btn danger" hidden>取消任务</button>
+      </div>
+    </header>
 
-<section class="log-card">
-  <div class="log-head">
-    <h2>任务日志</h2>
-    <span id="jobMeta" class="muted"></span>
+    <main id="app" class="app"><p class="muted">加载中…</p></main>
+
+    <section class="log-card">
+      <div class="log-head">
+        <h2>任务日志</h2>
+        <span id="jobMeta" class="muted"></span>
+      </div>
+      <pre id="log" class="log"></pre>
+    </section>
   </div>
-  <pre id="log" class="log"></pre>
-</section>
+</div>
 
 <datalist id="categories"></datalist>
 <script src="/app.js"></script>
