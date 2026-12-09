@@ -7,6 +7,8 @@ STATE_DIR=/data/adb/ColorOS17PerfectIcon
 LOG_FILE="$STATE_DIR/webui.log"
 DONE_FILE="$STATE_DIR/job.done"
 LOCK_FILE="$STATE_DIR/job.lock"
+STATE_FILE="$STATE_DIR/icon-state.conf"
+REPO_BASE=https://github.com/imRoxy2222/ColorOS17PerfectIcon
 
 ICON_ARCHIVE="$MODDIR/icons.zip"
 MORPH_ARCHIVE="$MODDIR/icons-morph.zip"
@@ -25,6 +27,161 @@ TARGET_ICONS=/data/oplus/uxicons
 # 当前模块版本号（module.prop 的 version，CI 构建时会被写成 commit 数）
 module_version() {
   sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1
+}
+
+# ---------- 图标包版本 / 远程检查 ----------
+# 只按固定 key 提取，禁止 source/eval 远端内容
+conf_get() {
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+# 先读 WebUI 更新的状态，再回退到模块自带的 payload.conf
+icon_state_get() {
+  _isg=$(conf_get "$STATE_FILE" "$1")
+  [ -n "$_isg" ] || _isg=$(conf_get "$MODDIR/payload.conf" "$1")
+  printf '%s\n' "$_isg"
+}
+
+local_icon_ver() {
+  _liv=$(icon_state_get ICONS_VER)
+  case "$_liv" in
+    ''|*[!0-9]*) echo 0 ;;
+    *) echo "$_liv" ;;
+  esac
+}
+
+_sha256_ok() {
+  [ "${#1}" -eq 64 ] || return 1
+  case "$1" in
+    *[!0-9a-f]*) return 1 ;;
+  esac
+  return 0
+}
+
+_url_ok() {
+  case "$1" in
+    https://github.com/*) return 0 ;;
+  esac
+  return 1
+}
+
+# 下载一个小文本文件（atom / 清单），失败返回非 0
+fetch_text() {
+  _ft_url=$1
+  _ft_out=$2
+  rm -f "$_ft_out"
+
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 8 --max-time 30 -o "$_ft_out" "$_ft_url" \
+      && [ -s "$_ft_out" ] && return 0
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    rm -f "$_ft_out"
+    wget -q -T 30 -O "$_ft_out" "$_ft_url" && [ -s "$_ft_out" ] && return 0
+  fi
+  for _ft_bb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox; do
+    [ -x "$_ft_bb" ] || continue
+    rm -f "$_ft_out"
+    "$_ft_bb" wget -q -T 30 -O "$_ft_out" "$_ft_url" && [ -s "$_ft_out" ] && return 0
+  done
+  return 1
+}
+
+# 从 releases.atom 取最新的 iconpack-* 预发布 tag（atom 按时间倒序且包含预发布）
+latest_icon_tag() {
+  sed -n 's#.*/releases/tag/\(iconpack-[0-9A-Za-z._-]*\)".*#\1#p' "$1" 2>/dev/null | head -n 1
+}
+
+# 检查图标包更新；$1 为临时目录。输出 key=value，失败时输出 ERR=...
+_icon_check() {
+  _ic_tmp=$1
+  mkdir -p "$_ic_tmp" 2>/dev/null
+
+  echo "LOCAL_VER=$(local_icon_ver)"
+  if [ -f "$MORPH_ARCHIVE" ]; then echo "MORPH_INSTALLED=1"; else echo "MORPH_INSTALLED=0"; fi
+
+  if ! fetch_text "$REPO_BASE/releases.atom" "$_ic_tmp/atom.xml"; then
+    echo "ERR=atom"
+    return 1
+  fi
+  _ic_tag=$(latest_icon_tag "$_ic_tmp/atom.xml")
+  if [ -z "$_ic_tag" ]; then
+    echo "ERR=no_release"
+    return 1
+  fi
+  echo "REMOTE_TAG=$_ic_tag"
+
+  if ! fetch_text "$REPO_BASE/releases/download/$_ic_tag/icon-pack.conf" "$_ic_tmp/icon-pack.conf"; then
+    echo "ERR=manifest"
+    return 1
+  fi
+  _ic_conf="$_ic_tmp/icon-pack.conf"
+  _ic_ver=$(conf_get "$_ic_conf" ICONS_VER)
+  _ic_icons=$(conf_get "$_ic_conf" ICONS_SHA256)
+  _ic_icons_url=$(conf_get "$_ic_conf" ICONS_URL)
+  _ic_morph=$(conf_get "$_ic_conf" MORPH_SHA256)
+  _ic_morph_url=$(conf_get "$_ic_conf" MORPH_URL)
+  _ic_meta=$(conf_get "$_ic_conf" META_SHA256)
+  _ic_meta_url=$(conf_get "$_ic_conf" META_URL)
+
+  case "$_ic_ver" in
+    ''|*[!0-9]*) echo "ERR=invalid"; return 1 ;;
+  esac
+  _sha256_ok "$_ic_icons" || { echo "ERR=invalid"; return 1; }
+  _url_ok "$_ic_icons_url" || { echo "ERR=invalid"; return 1; }
+  if [ -n "$_ic_morph" ] && ! _sha256_ok "$_ic_morph"; then
+    echo "ERR=invalid"
+    return 1
+  fi
+  if [ -n "$_ic_morph_url" ] && ! _url_ok "$_ic_morph_url"; then
+    echo "ERR=invalid"
+    return 1
+  fi
+  if [ -n "$_ic_meta" ] && ! _sha256_ok "$_ic_meta"; then
+    echo "ERR=invalid"
+    return 1
+  fi
+  if [ -n "$_ic_meta_url" ] && ! _url_ok "$_ic_meta_url"; then
+    echo "ERR=invalid"
+    return 1
+  fi
+
+  _ic_l_ver=$(local_icon_ver)
+  _ic_l_icons=$(icon_state_get ICONS_SHA256)
+  _ic_l_morph=$(icon_state_get MORPH_SHA256)
+
+  _ic_ch_icons=0
+  [ "$_ic_icons" != "$_ic_l_icons" ] && _ic_ch_icons=1
+  _ic_ch_morph=0
+  if [ -f "$MORPH_ARCHIVE" ] && [ -n "$_ic_morph" ] && [ "$_ic_morph" != "$_ic_l_morph" ]; then
+    _ic_ch_morph=1
+  fi
+
+  _ic_update=0
+  if [ "$_ic_ver" -gt "$_ic_l_ver" ]; then
+    _ic_update=1
+  elif [ "$_ic_ver" -eq "$_ic_l_ver" ] && { [ "$_ic_ch_icons" = 1 ] || [ "$_ic_ch_morph" = 1 ]; }; then
+    _ic_update=1
+  fi
+  # 远端版本更旧时不提示降级
+  [ "$_ic_ver" -lt "$_ic_l_ver" ] && _ic_update=0
+
+  echo "REMOTE_VER=$_ic_ver"
+  echo "UPDATE=$_ic_update"
+  echo "ICONS_CHANGED=$_ic_ch_icons"
+  echo "MORPH_CHANGED=$_ic_ch_morph"
+  return 0
+}
+
+cmd_check() {
+  _ck_tmp="$STATE_DIR/.check.$$"
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  rm -rf "$_ck_tmp"
+  mkdir -p "$_ck_tmp" 2>/dev/null || { echo "ERR=tmp"; return 1; }
+  _icon_check "$_ck_tmp"
+  _ck_rc=$?
+  rm -rf "$_ck_tmp"
+  return $_ck_rc
 }
 
 # 桌面应用：只有带 LAUNCHER 入口的应用才需要图标，
@@ -65,6 +222,7 @@ clean_stale_lock() {
 
 cmd_status() {
   echo "VERSION=$(module_version)"
+  echo "ICON_VER=$(local_icon_ver)"
   if [ -f "$ICON_ARCHIVE" ]; then echo "ARCHIVE_ICONS=1"; else echo "ARCHIVE_ICONS=0"; fi
   if [ -f "$MORPH_ARCHIVE" ]; then echo "ARCHIVE_MORPH=1"; else echo "ARCHIVE_MORPH=0"; fi
   if [ -f "$MODDIR/morph.enabled" ]; then echo "MORPH_ENABLED=1"; else echo "MORPH_ENABLED=0"; fi
@@ -232,6 +390,139 @@ cmd_sync() {
   esac
 }
 
+# 更新图标包：下载预发布里的主库/异形库/清单，校验后替换，再全量同步
+cmd_update_icons() {
+  if [ ! -f "$ICON_ARCHIVE" ]; then
+    echo "ERR 请先安装主图标库"
+    return 1
+  fi
+  clean_stale_lock >/dev/null 2>&1
+  if job_alive; then echo "BUSY"; return 1; fi
+  start_job _updateicons ""
+}
+
+cmd__updateicons() {
+  echo "== 图标包更新开始 =="
+  _ui_tmp="$STATE_DIR/.update.$$"
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  rm -rf "$_ui_tmp"
+  mkdir -p "$_ui_tmp" 2>/dev/null || { echo "! 无法创建临时目录"; exit 1; }
+
+  _ui_out=$(_icon_check "$_ui_tmp")
+  printf '%s\n' "$_ui_out"
+  case "$_ui_out" in
+    *"ERR="*)
+      echo "! 检查图标包更新失败，请检查网络或代理"
+      rm -rf "$_ui_tmp"
+      exit 2
+      ;;
+  esac
+  _ui_update=$(printf '%s\n' "$_ui_out" | sed -n 's/^UPDATE=//p' | head -n 1)
+  if [ "$_ui_update" != 1 ]; then
+    echo "- 图标包已是最新，无需更新"
+    rm -rf "$_ui_tmp"
+    exit 0
+  fi
+
+  _ui_tag=$(printf '%s\n' "$_ui_out" | sed -n 's/^REMOTE_TAG=//p' | head -n 1)
+  _ui_conf="$_ui_tmp/icon-pack.conf"
+  _ui_icons_url=$(conf_get "$_ui_conf" ICONS_URL)
+  _ui_icons_sha=$(conf_get "$_ui_conf" ICONS_SHA256)
+  _ui_icons_ver=$(conf_get "$_ui_conf" ICONS_VER)
+  _ui_morph_url=$(conf_get "$_ui_conf" MORPH_URL)
+  _ui_morph_sha=$(conf_get "$_ui_conf" MORPH_SHA256)
+  _ui_morph_ver=$(conf_get "$_ui_conf" MORPH_VER)
+  _ui_meta_url=$(conf_get "$_ui_conf" META_URL)
+  _ui_meta_sha=$(conf_get "$_ui_conf" META_SHA256)
+  _ui_l_morph_ver=$(icon_state_get MORPH_VER)
+  _ui_l_morph_sha=$(icon_state_get MORPH_SHA256)
+
+  # 1) 先把需要更新的内容全部下载到临时目录并校验，全部成功后再替换，
+  #    避免清单已更新、图标却下载失败导致中间状态。
+  _ui_meta_file=""
+  if [ -n "$_ui_meta_url" ] && [ -n "$_ui_meta_sha" ]; then
+    echo "- 下载图标清单与去重素材"
+    if ! download_file "$_ui_meta_url" "$_ui_tmp/meta.zip" "$_ui_meta_sha"; then
+      echo "! 图标清单下载失败，本次更新中止"
+      rm -rf "$_ui_tmp"
+      exit 3
+    fi
+    _ui_meta_file="$_ui_tmp/meta.zip"
+  fi
+
+  _ui_icons_file=""
+  if [ -n "$_ui_icons_sha" ] && [ "$_ui_icons_sha" != "$(icon_state_get ICONS_SHA256)" ]; then
+    echo "- 下载主图标库"
+    if ! download_file "$_ui_icons_url" "$_ui_tmp/icons.zip" "$_ui_icons_sha"; then
+      echo "! 主图标库下载失败，保留旧图标"
+      rm -rf "$_ui_tmp"
+      exit 4
+    fi
+    _ui_icons_file="$_ui_tmp/icons.zip"
+  fi
+
+  _ui_morph_file=""
+  if [ -f "$MORPH_ARCHIVE" ] && [ -n "$_ui_morph_sha" ] \
+     && [ "$_ui_morph_sha" != "$(icon_state_get MORPH_SHA256)" ]; then
+    echo "- 下载异形图标库"
+    if download_file "$_ui_morph_url" "$_ui_tmp/icons-morph.zip" "$_ui_morph_sha"; then
+      _ui_morph_file="$_ui_tmp/icons-morph.zip"
+    else
+      echo "! 异形图标库下载失败，本次保留旧异形图标"
+    fi
+  fi
+
+  # 2) 应用更新
+  if [ -n "$_ui_meta_file" ]; then
+    _ui_uz=$(_sync_unzip)
+    if [ -z "$_ui_uz" ]; then
+      echo "! 未找到 unzip，无法解压图标清单"
+      rm -rf "$_ui_tmp"
+      exit 3
+    fi
+    $_ui_uz -o "$_ui_meta_file" -d "$MODDIR" >/dev/null 2>&1 \
+      || echo "! 图标清单解压失败，继续尝试同步"
+  fi
+  if [ -n "$_ui_icons_file" ]; then
+    mv -f "$_ui_icons_file" "$ICON_ARCHIVE"
+    echo "- 主图标库已替换"
+  fi
+  if [ -n "$_ui_morph_file" ]; then
+    mv -f "$_ui_morph_file" "$MORPH_ARCHIVE"
+    echo "- 异形图标库已替换"
+  fi
+
+  # 4) 记录已安装图标包身份
+  # 异形库下载失败时保留旧的异形版本信息，下一次检查会继续提示更新
+  if [ -f "$MORPH_ARCHIVE" ]; then
+    if [ -n "$_ui_morph_file" ] || [ "$_ui_morph_sha" = "$_ui_l_morph_sha" ]; then
+      _ui_morph_state_ver=$_ui_morph_ver
+      _ui_morph_state_sha=$_ui_morph_sha
+    else
+      _ui_morph_state_ver=$_ui_l_morph_ver
+      _ui_morph_state_sha=$_ui_l_morph_sha
+    fi
+  fi
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  {
+    echo "ICONS_VER=$_ui_icons_ver"
+    echo "ICONS_SHA256=$_ui_icons_sha"
+    echo "ICONS_TAG=$_ui_tag"
+    if [ -f "$MORPH_ARCHIVE" ] && [ -n "$_ui_morph_state_ver" ]; then
+      echo "MORPH_VER=$_ui_morph_state_ver"
+      echo "MORPH_SHA256=$_ui_morph_state_sha"
+    fi
+  } > "$STATE_FILE"
+
+  # 5) 全量同步并重启桌面
+  echo "- 正在全量同步图标"
+  run_sync full || { echo "! 图标同步失败"; rm -rf "$_ui_tmp"; exit 5; }
+  echo "- 重启桌面"
+  restart_launcher || true
+  rm -rf "$_ui_tmp"
+  echo "== 图标包更新完成 =="
+}
+
 cmd_log() {
   if [ -f "$LOG_FILE" ]; then
     tail -n 120 "$LOG_FILE"
@@ -264,7 +555,7 @@ cmd_cancel() {
       *) _psline=$(ps -A -o PID,CMDLINE 2>/dev/null) ;;
     esac
     _pids=$(printf '%s\n' "$_psline" \
-      | grep -E 'webui\.sh (_install|_syncfull)' | grep -v grep | awk '{print $1}')
+      | grep -E 'webui\.sh (_install|_syncfull|_updateicons)' | grep -v grep | awk '{print $1}')
     [ -z "$_pids" ] && break
     for _cp in $_pids; do
       kill -9 "$_cp" 2>/dev/null
@@ -301,10 +592,13 @@ case "$1" in
   log) cmd_log ;;
   labels) cmd_labels ;;
   cancel) cmd_cancel ;;
+  check) cmd_check ;;
+  update-icons) cmd_update_icons ;;
   _install) cmd__install "$2" ;;
   _syncfull) run_sync full ;;
+  _updateicons) cmd__updateicons ;;
   *)
-    echo "usage: webui.sh status|labels|install base|install morph|sync incremental|sync full|restart|cancel|log"
+    echo "usage: webui.sh status|labels|check|update-icons|install base|install morph|sync incremental|sync full|restart|cancel|log"
     exit 2
     ;;
 esac

@@ -5,6 +5,8 @@ on:
     tags:
       # 1、2、3 …：每个 tag 都会打包模块
       - "*"
+      # 图标包预发布走 iconpack-release.yml，避免误触发稳定版校验
+      - "!iconpack-*"
   workflow_dispatch:
 
 permissions:

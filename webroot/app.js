@@ -16,7 +16,9 @@
     jobRunning: false,
     pollTimer: null,
     polling: false,
-    busy: false
+    busy: false,
+    iconCheck: null,
+    checkingIcons: false
   };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -169,7 +171,7 @@
 
   // ---------- 渲染 ----------
   function setButtonsDisabled(disabled) {
-    ["btnInstallBase", "btnInstallMorph", "btnSyncInc", "btnSyncFull", "btnRestart"].forEach(function (id) {
+    ["btnCheckIcons", "btnUpdateIcons", "btnInstallBase", "btnInstallMorph", "btnSyncInc", "btnSyncFull", "btnRestart"].forEach(function (id) {
       var b = $(id);
       if (b) b.disabled = disabled || b.dataset.keepDisabled === "1";
     });
@@ -178,7 +180,8 @@
   function renderHeader() {
     var st = state.status;
     var ver = st.VERSION || "未知";
-    $("version").textContent = "模块版本 " + ver + " · 桌面应用 " + state.installed.length + " 个";
+    var iconPart = st.ARCHIVE_ICONS === "1" ? (" · 图标包 v" + (st.ICON_VER || "0")) : "";
+    $("version").textContent = "模块版本 " + ver + iconPart + " · 桌面应用 " + state.installed.length + " 个";
     var base = st.ARCHIVE_ICONS === "1";
     var morph = st.ARCHIVE_MORPH === "1";
     var enabled = st.MORPH_ENABLED === "1";
@@ -301,8 +304,103 @@
     });
   }
 
+  // ---------- 图标包更新 ----------
+  function parseCheck(text) {
+    var out = { ERR: "" };
+    text.split("\n").forEach(function (line) {
+      if (!line) return;
+      var eq = line.indexOf("=");
+      if (eq > 0) out[line.slice(0, eq)] = line.slice(eq + 1).trim();
+    });
+    return out;
+  }
+
+  async function checkIcons(manual) {
+    if (!hasKsu() || state.checkingIcons) return;
+    if (state.status.ARCHIVE_ICONS !== "1") {
+      state.iconCheck = { ERR: "" };
+      renderIcons();
+      return;
+    }
+    state.checkingIcons = true;
+    var btn = $("btnCheckIcons");
+    if (manual && btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spin"></span>检查中';
+    }
+    try {
+      var res = await exec(CMD + "check");
+      state.iconCheck = parseCheck(res.stdout || "");
+    } catch (e) {
+      state.iconCheck = { ERR: String(e && e.message ? e.message : e) };
+      if (manual) toast("检查更新失败");
+    } finally {
+      state.checkingIcons = false;
+      if (btn) {
+        btn.disabled = state.jobRunning;
+        btn.innerHTML = "检查更新";
+      }
+      renderIcons();
+    }
+  }
+
+  function renderIcons() {
+    var card = $("iconUpdateCard");
+    if (!card) return;
+    var badge = $("iconBadge");
+    var desc = $("iconDesc");
+    var bCheck = $("btnCheckIcons");
+    var bUpdate = $("btnUpdateIcons");
+    if (!badge || !desc || !bCheck || !bUpdate) return;
+
+    if (state.status.ARCHIVE_ICONS !== "1") {
+      badge.textContent = "未安装";
+      badge.className = "badge plain";
+      desc.textContent = "主图标库尚未安装，安装后才能检查图标包更新。";
+      bCheck.style.display = "none";
+      bUpdate.style.display = "none";
+      return;
+    }
+    bCheck.style.display = "";
+
+    var local = state.status.ICON_VER || "0";
+    var c = state.iconCheck;
+    if (!c) {
+      badge.textContent = "未检查";
+      badge.className = "badge plain";
+      desc.textContent = "当前图标包 v" + local + "，点击检查是否有新图标包。";
+      bUpdate.style.display = "none";
+      return;
+    }
+    if (c.ERR) {
+      badge.textContent = "检查失败";
+      badge.className = "badge warn";
+      desc.textContent = "无法获取最新图标包信息，请检查网络或代理后重试。";
+      bUpdate.style.display = "none";
+      return;
+    }
+    if (c.UPDATE === "1") {
+      badge.textContent = "有更新";
+      badge.className = "badge warn";
+      var parts = [];
+      if (c.ICONS_CHANGED === "1") parts.push("主库");
+      if (c.MORPH_CHANGED === "1") parts.push("异形库");
+      if (!parts.length) parts.push("清单");
+      desc.textContent = "当前 v" + (c.LOCAL_VER || local) + " → 最新 v" + (c.REMOTE_VER || "?") +
+        "（" + parts.join(" / ") + "有更新），更新后自动全量同步并重启桌面。";
+      bUpdate.style.display = "";
+      bUpdate.disabled = state.jobRunning;
+      return;
+    }
+    badge.textContent = "已是最新";
+    badge.className = "badge";
+    desc.textContent = "当前图标包 v" + (c.LOCAL_VER || local) + "，已是最新。";
+    bUpdate.style.display = "none";
+  }
+
   function renderAll() {
     renderHeader();
+    renderIcons();
     renderInstall();
     renderList();
   }
@@ -348,6 +446,8 @@
           state.jobRunning = false;
           await refresh();
           if (!ok) toast("任务失败，请查看日志");
+          // 任务完成后静默复查图标包，更新按钮/徽标能立即反映结果
+          if (state.status.ARCHIVE_ICONS === "1") checkIcons(false);
         }
       } catch (e) {
         stopPolling();
@@ -456,6 +556,12 @@
     $("btnCancel").addEventListener("click", function () {
       runForeground(this, CMD + "cancel", "终止中");
     });
+    $("btnCheckIcons").addEventListener("click", function () {
+      checkIcons(true);
+    });
+    $("btnUpdateIcons").addEventListener("click", function () {
+      startJob(this, CMD + "update-icons", "更新中");
+    });
     $("search").addEventListener("input", function (e) {
       state.query = e.target.value;
       renderList();
@@ -485,6 +591,8 @@
     state.index = await loadIndex() || [];
     state.index.forEach(function (en) { if (en && en.k) state.indexMap[en.k] = en; });
     await refresh();
+    // 打开页面后静默检查一次图标包，有更新时直接显示在卡片上
+    if (state.status.ARCHIVE_ICONS === "1") checkIcons(false);
     // 应用名解析比状态慢，先渲染包名，拿到后再补一次
     loadLabels().then(function (ok) {
       if (ok) renderList();

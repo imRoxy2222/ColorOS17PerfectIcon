@@ -48,7 +48,15 @@ jobs:
           else
             RANGE="HEAD"
           fi
-          COUNT=$(git rev-list --count "$RANGE")
+
+          # 只统计模块本体改动：图标素材/去重清单走 WebUI 图标包通道，不再触发模块发版
+          PATHS=(
+            module.prop module.yaml
+            customize.sh post-fs-data.sh service.sh uninstall.sh action.sh
+            webui.sh icon_sync.sh
+            META-INF webroot labels.dex overlay removed.list
+          )
+          COUNT=$(git rev-list --count "$RANGE" -- "${PATHS[@]}")
           NEXT=$((LAST + 1))
 
           THRESHOLD=$MIN_COMMITS
@@ -57,12 +65,32 @@ jobs:
           fi
 
           echo "上个 tag: $LAST"
-          echo "距上个 tag 的提交数: $COUNT"
+          echo "距上个 tag 的模块本体提交数: $COUNT"
           echo "门槛: $THRESHOLD，下一个 tag: $NEXT"
 
           if [ "$COUNT" -lt "$THRESHOLD" ]; then
             echo "should_tag=false" >> "$GITHUB_OUTPUT"
             echo "未达到门槛，跳过打 tag"
+            exit 0
+          fi
+
+          # 版本号高水位：稳定版 tag 的 versionCode = 该 tag 的提交数；
+          # 图标包预发布也会占用更高的 versionCode，否则稳定版会被 version-not-newer 拒绝。
+          CODE=$(git rev-list --count HEAD)
+          STABLE_CODE=0
+          if [ "$LAST" -gt 0 ]; then
+            STABLE_CODE=$(git rev-list --count "$LAST" 2>/dev/null || echo 0)
+          fi
+          LAST_ICON_CODE=$(git tag -l 'iconpack-*' \
+            | sed -n 's/^iconpack-\([0-9][0-9]*\)-.*/\1/p' \
+            | sort -n | tail -n1 || true)
+          HIGH=$STABLE_CODE
+          if [ -n "$LAST_ICON_CODE" ] && [ "$LAST_ICON_CODE" -gt "$HIGH" ]; then
+            HIGH=$LAST_ICON_CODE
+          fi
+          if [ "$CODE" -le "$HIGH" ]; then
+            echo "::warning::当前提交数 $CODE 不大于已占用版本号 $HIGH（稳定版/图标包），跳过本次打 tag，请先提交一次"
+            echo "should_tag=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 

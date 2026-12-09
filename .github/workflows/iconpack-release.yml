@@ -1,0 +1,132 @@
+name: Icon Pack Release
+
+# 图标包预发布流水线：只创建 prerelease，不影响 releases/latest，
+# 因此 KernelSU 不会提示模块更新；WebUI 通过 releases.atom 发现并下载更新。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同一时间只允许一个图标包发布，避免 tag/附件互相覆盖
+concurrency:
+  group: iconpack-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出默认分支完整历史
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # 版本号取 commit 数，必须拉完整历史与 tag
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 校验版本号可递增
+        id: guard
+        run: |
+          set -euo pipefail
+          CODE=$(git rev-list --count HEAD)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+          # 预发布也会占用 KernelSU Modules 的 versionCode 高水位，
+          # 当前提交必须比最新稳定版更新，否则会被 version-not-newer 拒绝。
+          LAST=$(git tag -l | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+          STABLE_CODE=0
+          if [ -n "$LAST" ]; then
+            STABLE_CODE=$(git rev-list --count "$LAST" 2>/dev/null || echo 0)
+          fi
+          echo "最新稳定版 tag: ${LAST:-无}（versionCode=$STABLE_CODE），当前提交数: $CODE"
+          if [ "$CODE" -le "$STABLE_CODE" ]; then
+            echo "::error::当前提交数 $CODE 不大于最新稳定版 $STABLE_CODE，请先提交新的改动再发布图标包"
+            exit 1
+          fi
+
+          # 避免在旧提交上重发导致版本号倒退
+          LAST_ICON_CODE=$(git tag -l 'iconpack-*' \
+            | sed -n 's/^iconpack-\([0-9][0-9]*\)-.*/\1/p' \
+            | sort -n | tail -n1 || true)
+          if [ -n "$LAST_ICON_CODE" ] && [ "$CODE" -lt "$LAST_ICON_CODE" ]; then
+            echo "::error::当前提交数 $CODE 小于已发布的图标包 $LAST_ICON_CODE，请基于最新分支发布"
+            exit 1
+          fi
+
+      - name: 统计适配应用数量
+        id: adapted
+        run: |
+          COUNT=$(python3 - <<'PY'
+          import os
+
+          root = "my_product/media/theme/uxicons/hdpi"
+          skip = (".", "temp_", "plus.", "icons-")
+          names = []
+          for name in os.listdir(root):
+              if not os.path.isdir(os.path.join(root, name)):
+                  continue
+              if name.startswith(skip) or name.endswith(".bak") or "." not in name:
+                  continue
+              # com.yipiao#com.app.main.entrance.MainActivity 这类写法只取包名
+              names.append(name.split("#")[0])
+
+          name_set = set(names)
+          apps = set()
+          for name in names:
+              if "和" in name:
+                  apps.update(name.split("和"))
+                  continue
+              # “包名.Activity” 目录归并到包名
+              parts = name.split(".")
+              if any(".".join(parts[:i]) in name_set for i in range(1, len(parts))):
+                  continue
+              apps.add(name)
+          print(len(apps))
+          PY
+          )
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+
+      - name: 打包图标包与模块 zip
+        id: module
+        env:
+          CODE: ${{ steps.guard.outputs.code }}
+          COUNT: ${{ steps.adapted.outputs.count }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          TAG="iconpack-${CODE}-${RUN_NUMBER}-${RUN_ATTEMPT}"
+          ZIP="ColorOS17PerfectIcon_${CODE}_apps${COUNT}.zip"
+          python3 script/打包成magisk模块.py -q --split \
+            --payload ColorOSPerfectIcon-icons.bin \
+            --morph-payload ColorOSPerfectIcon-morph.bin \
+            --meta-payload ColorOSPerfectIcon-meta.bin \
+            --conf-out icon-pack.conf \
+            --tag "$TAG" \
+            -o "$ZIP"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: 创建草稿并发布为预发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.module.outputs.tag }}
+          ZIP: ${{ steps.module.outputs.zip }}
+          CODE: ${{ steps.guard.outputs.code }}
+        run: |
+          set -euo pipefail
+          # 不可变仓库必须先以草稿上传附件，最后再发布（发布后附件不可修改）
+          gh release create "$TAG" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes "图标包 $CODE（预发布，不影响模块更新提示）" \
+            "$ZIP" \
+            ColorOSPerfectIcon-icons.bin \
+            ColorOSPerfectIcon-morph.bin \
+            ColorOSPerfectIcon-meta.bin \
+            icon-pack.conf
+          gh release edit "$TAG" --draft=false --prerelease
+          echo "已发布预发布 $TAG"

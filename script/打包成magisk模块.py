@@ -56,7 +56,7 @@ EXCLUDE_DIRS = {
 # 指定文件名跳过
 EXCLUDE_FILES = {
     ".gitignore", ".DS_Store", "Thumbs.db", "desktop.ini", "打包成magisk模块.py", "README.md",
-    "module.yaml", "update.json",
+    "module.yaml", "update.json", "icon-pack.conf",
 }
 
 # 按扩展名跳过；uxicons.zip 例外（uninstall.sh 需要它）
@@ -136,16 +136,29 @@ def build_payload_conf(
     tag: str | None,
     morph_asset: str | None = None,
     morph_digest: str | None = None,
+    version: int | None = None,
+    meta_asset: str | None = None,
+    meta_digest: str | None = None,
 ) -> bytes:
-    """生成安装脚本读取的图标下载地址与校验值。"""
+    """生成安装脚本读取的图标下载地址与校验值。
+
+    version 为图标包版本（commit 数），供 WebUI 判断是否有更新；
+    meta 是清单/去重素材包，只有图标包预发布才会提供。
+    """
     def url_of(name: str) -> str:
         if tag:
             return f"{RELEASE_BASE}/download/{tag}/{name}"
         return f"{RELEASE_BASE}/latest/download/{name}"
 
     lines = [f"ICONS_URL={url_of(asset_name)}", f"ICONS_SHA256={digest}"]
+    if version is not None:
+        lines.append(f"ICONS_VER={version}")
     if morph_asset and morph_digest:
         lines += [f"MORPH_URL={url_of(morph_asset)}", f"MORPH_SHA256={morph_digest}"]
+        if version is not None:
+            lines.append(f"MORPH_VER={version}")
+    if meta_asset and meta_digest:
+        lines += [f"META_URL={url_of(meta_asset)}", f"META_SHA256={meta_digest}"]
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -276,6 +289,37 @@ def write_icon_archive(dest: Path, icon_files: list[Path]) -> None:
             zf.writestr(info, path.read_bytes())
 
 
+# WebUI 更新图标包时必须一并更新的清单/去重素材（路径相对模块根目录）
+META_FIXED_FILES = (
+    "removed.list",
+    "my_product/media/theme/uxicons/night_fill.list",
+)
+
+
+def write_meta_archive(dest: Path, base_dedupe: bytes, morph_dedupe: bytes) -> None:
+    """把去重清单、blob 与暗色清单打成一个不压缩 zip，供 WebUI 单独更新。"""
+    entries: list[tuple[str, bytes]] = [("dedupe.list", base_dedupe)]
+    if morph_dedupe:
+        entries.append(("morph_dedupe.list", morph_dedupe))
+    for rel in META_FIXED_FILES:
+        path = ROOT / rel
+        if path.is_file():
+            entries.append((rel, path.read_bytes()))
+    blob_root = ROOT / "dedupe_blobs"
+    if blob_root.is_dir():
+        for path in sorted(blob_root.rglob("*")):
+            if path.is_file():
+                entries.append((path.relative_to(ROOT).as_posix(), path.read_bytes()))
+
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_STORED) as zf:
+        for arcname, data in entries:
+            info = zipfile.ZipInfo(arcname)
+            info.compress_type = zipfile.ZIP_STORED
+            info.date_time = time.localtime()[:6]
+            info.external_attr = (0o100000 | 0o644) << 16
+            zf.writestr(info, data)
+
+
 def clean_dist(output: Path) -> int:
     """删除 dist 中除本次输出外的旧产物，返回删除数量。"""
     dist = ROOT / "dist"
@@ -299,6 +343,8 @@ def build(
     split: bool = False,
     payload: Path | None = None,
     morph_payload: Path | None = None,
+    meta_payload: Path | None = None,
+    conf_out: Path | None = None,
     tag: str | None = None,
 ) -> Path:
     missing = [f for f in REQUIRED_FILES if not (ROOT / f).is_file()]
@@ -322,11 +368,19 @@ def build(
         morph_payload = payload.parent / f"{module_id}-morph{payload.suffix}"
     else:
         morph_payload = morph_payload.resolve()
+    if meta_payload is not None:
+        meta_payload = meta_payload.resolve()
+    if conf_out is not None:
+        conf_out = conf_out.resolve()
 
     removed = clean_dist(output)
     if output.exists():
         output.unlink()
     exclude_paths = {output, ROOT / Path(__file__).name, payload, morph_payload}
+    if meta_payload is not None:
+        exclude_paths.add(meta_payload)
+    if conf_out is not None:
+        exclude_paths.add(conf_out)
 
     files = list(iter_files(exclude_paths))
     icon_files = collect_icon_files()
@@ -336,6 +390,19 @@ def build(
     total_size = 0
     icon_archive_size = 0
     morph_archive_size = 0
+
+    # 图标包预发布用的清单归档：dedupe.list 与模块 zip 一样按异形/非异形分流
+    dedupe_src = ROOT / "dedupe.list"
+    base_dedupe = dedupe_src.read_bytes() if dedupe_src.is_file() else b""
+    morph_dedupe = b""
+    if morph_icons and base_dedupe:
+        base_dedupe, morph_dedupe = partition_dedupe(base_dedupe.decode("utf-8"))
+
+    meta_digest: str | None = None
+    if split and base_icons and meta_payload is not None:
+        meta_payload.parent.mkdir(parents=True, exist_ok=True)
+        write_meta_archive(meta_payload, base_dedupe, morph_dedupe)
+        meta_digest = sha256_file(meta_payload)
 
     with tempfile.TemporaryDirectory(dir=output.parent) as tmpdir:
         icon_archive = Path(tmpdir) / ICON_ARCHIVE_NAME
@@ -404,6 +471,9 @@ def build(
                     tag,
                     morph_payload.name if morph_icons else None,
                     sha256_file(morph_archive) if morph_icons else None,
+                    version=commit_count,
+                    meta_asset=meta_payload.name if (meta_payload is not None and meta_digest) else None,
+                    meta_digest=meta_digest,
                 )
                 info = zipfile.ZipInfo("payload.conf")
                 info.compress_type = zipfile.ZIP_DEFLATED
@@ -413,6 +483,11 @@ def build(
                 total_size += len(conf)
                 if not quiet:
                     print("  + payload.conf（图标下载地址）")
+                if conf_out is not None:
+                    conf_out.parent.mkdir(parents=True, exist_ok=True)
+                    conf_out.write_bytes(conf)
+                    if not quiet:
+                        print(f"  + {conf_out}（图标包清单副本）")
             else:
                 # 内部归档已是不压缩数据，外层也用 STORE，避免白耗 CPU 和解压时间
                 if base_icons:
@@ -451,6 +526,11 @@ def build(
             print(f"图标归档  : {payload}（{icon_archive_size / 1024 / 1024:.2f} MiB，安装时下载）")
             if morph_icons:
                 print(f"异形归档  : {morph_payload}（{morph_archive_size / 1024 / 1024:.2f} MiB，安装时可选下载）")
+            if meta_payload is not None and meta_digest:
+                meta_size = meta_payload.stat().st_size
+                print(f"清单归档  : {meta_payload}（{meta_size / 1024 / 1024:.2f} MiB，WebUI 更新用）")
+            if conf_out is not None:
+                print(f"图标清单  : {conf_out}")
         elif base_icons:
             print(f"图标归档  : {ICON_ARCHIVE_NAME}（内置）")
             if morph_icons:
@@ -484,6 +564,11 @@ def main() -> None:
         "--morph-payload",
         help="--split 时异形图标归档的输出路径（默认 <模块id>-morph<后缀>，与主归档同目录）",
     )
+    parser.add_argument(
+        "--meta-payload",
+        help="--split 时清单/去重素材归档的输出路径（WebUI 更新图标包时使用）",
+    )
+    parser.add_argument("--conf-out", help="额外输出一份 payload.conf 副本（图标包发布用）")
     parser.add_argument("--tag", help="Release tag，用于拼出图标下载地址；缺省使用 releases/latest")
     args = parser.parse_args()
 
@@ -498,12 +583,16 @@ def main() -> None:
 
     payload = Path(args.payload) if args.payload else None
     morph_payload = Path(args.morph_payload) if args.morph_payload else None
+    meta_payload = Path(args.meta_payload) if args.meta_payload else None
+    conf_out = Path(args.conf_out) if args.conf_out else None
     build(
         output,
         quiet=args.quiet,
         split=args.split,
         payload=payload,
         morph_payload=morph_payload,
+        meta_payload=meta_payload,
+        conf_out=conf_out,
         tag=args.tag,
     )
 

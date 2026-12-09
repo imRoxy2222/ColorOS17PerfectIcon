@@ -35,6 +35,7 @@
 
 ```text
 ColorOS17PerfectIcon/
+├── .github/workflows/          # 稳定版发布、图标包预发布、自动打 tag
 ├── module.prop                 # 模块信息
 ├── module.yaml                 # KernelSU Modules 展示元数据
 ├── customize.sh                # 安装：解压已安装应用图标 → 还原共享素材 → 同步 → 清理已删除适配
@@ -43,14 +44,14 @@ ColorOS17PerfectIcon/
 ├── uninstall.sh                # 卸载：用 uxicons.zip 重置 /data/oplus/uxicons
 ├── icon_sync.sh                # 安装/开机共用的同步、还原、清理函数
 ├── action.sh                   # 模块操作按钮：打开项目主页
-├── webui.sh                    # WebUI 后端：状态查询、补装图标库、手动同步、重启桌面
+├── webui.sh                    # WebUI 后端：状态查询、补装/更新图标库、手动同步、重启桌面
 ├── labels.dex                  # WebUI 应用名解析：app_process 输出「包名 → 应用名」
 ├── webroot/                    # KernelSU WebUI 页面（M3E 风格，底部标签栏）
 │   ├── index.html              # 骨架：顶部状态 + 视图容器 + 底部导航
 │   ├── app.css                 # 全部样式
 │   ├── app.js                  # 状态查询、安装/同步、列表渲染
 │   └── views/                  # 各标签页内容
-│       ├── lib.html            # 图标库：安装与同步
+│       ├── lib.html            # 图标库：图标包更新、安装与同步
 │       ├── status.html         # 适配状态：搜索/筛选/列表
 │       └── gen.html            # 生成异形图标（实验占位）
 ├── dedupe.list                 # 共享图标清单：目标路径 → dedupe_blobs/<md5>.png
@@ -101,6 +102,8 @@ ColorOS17PerfectIcon/
 
 **WebUI（KernelSU）**：模块卡片上的「打开」按钮会进入 M3E 风格页面，可随时：
 
+- **检查并更新图标包**：图标包单独走预发布频道，有新图标时页面会提示；点「更新图标包」
+  会下载、校验并全量同步，**不刷模块、不重启手机**；
 - 补装主图标库 / 异形图标库（安装时选了跳过也能补，装完自动全量同步并重启桌面）；
 - 新装应用后点「增量同步」或「全量同步」，再点「重启桌面」，不用重启手机；
 - 查看每个已安装应用的适配状态：亮色、暗色、异形素材是否在库内，以及本机是否已同步。
@@ -110,8 +113,11 @@ ColorOS17PerfectIcon/
 - 桌面仍显示旧图标时，重启桌面或手机；确认系统桌面已获得 ROOT 权限、图标风格为「经典」、
   ART+ 图标已开启。
 
-模块内置 `updateJson`（指向 `releases/latest/download/update.json`），发版后可以直接在
-Magisk 管理器里检测并更新，不需要手动下载 zip。
+模块更新与图标包更新是两条频道：
+
+- `updateJson` 指向 `releases/latest/download/update.json`，只有**正式版模块**发版时才会提示更新；
+- 图标包以 `iconpack-*` 预发布发布，不影响 `releases/latest`，因此 KernelSU 不会提示模块更新，
+  由 WebUI 单独提示并更新。
 
 ## 文档
 

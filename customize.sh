@@ -18,6 +18,10 @@ DEDUPE_BLOBS="$MODPATH/dedupe_blobs"
 REMOVED_LIST="$MODPATH/removed.list"
 TARGET_ICONS="/data/oplus/uxicons"
 
+# 记录已安装图标包的身份，供 WebUI 判断是否有图标包更新
+STATE_DIR=/data/adb/ColorOS17PerfectIcon
+STATE_FILE="$STATE_DIR/icon-state.conf"
+
 # 包列表只取一次，解压和同步都复用，避免反复调用 pm
 PKG_LIST="$MODPATH/.pkg-list"
 _sync_packages > "$PKG_LIST"
@@ -132,6 +136,25 @@ fi
 # 图标保持 unzip 解压时的 0644/0755 即可（只需要可读）；
 # 这里只补模块脚本的可执行位，避免逐文件 fork 拖慢安装。
 chmod 0755 "$MODPATH"/*.sh
+
+# 写入图标包版本状态：WebUI 用它和最新图标包预发布比较，提示“图标包有更新”
+if [ "$want_icons" = 1 ] && [ -f "$ICON_ARCHIVE" ]; then
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  if [ -n "${ICONS_VER:-}" ] || [ -n "${ICONS_SHA256:-}" ]; then
+    {
+      [ -n "${ICONS_VER:-}" ] && echo "ICONS_VER=$ICONS_VER"
+      [ -n "${ICONS_SHA256:-}" ] && echo "ICONS_SHA256=$ICONS_SHA256"
+      [ -n "${ICONS_TAG:-}" ] && echo "ICONS_TAG=$ICONS_TAG"
+      if [ "$want_morph" = 1 ] && [ -f "$MORPH_ARCHIVE" ]; then
+        [ -n "${MORPH_VER:-}" ] && echo "MORPH_VER=$MORPH_VER"
+        [ -n "${MORPH_SHA256:-}" ] && echo "MORPH_SHA256=$MORPH_SHA256"
+      fi
+    } > "$STATE_FILE"
+  fi
+elif [ "$want_icons" = 0 ]; then
+  # 空装时清掉旧状态，避免 WebUI 误报已安装图标包
+  rm -f "$STATE_FILE" 2>/dev/null
+fi
 
 CommonPath=$MODPATH/common
 
