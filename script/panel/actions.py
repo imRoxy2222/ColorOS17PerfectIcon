@@ -217,7 +217,8 @@ ACTIONS = {
         "fields": [
             _f("output", "输出目录", "text", "/tmp/crawl_out"),
             _f("category", "分类", "select", "全部", ["全部"],
-               options_from="categories", help="默认爬取全部分类。"),
+               options_from="categories",
+               help="包含 OPPO 软件分类和「软件热门榜」「游戏热门榜」，默认爬取全部。"),
             _f("count", "每个分类数量", "number", 20),
             *_COMMON_ICON,
             _f("install", "生成后安装到主题目录", "checkbox", False),

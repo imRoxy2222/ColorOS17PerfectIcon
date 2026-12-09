@@ -65,6 +65,8 @@ OS_BIG_VERSION = "V16.1.0"
 
 CATEGORY_PATH = "/card/store/v4/cat/app"
 CATEGORY_APPS_PATH = "/card/store/v3/cat/resources/alg/1"
+RANK_APP_PATH = "/card/store/v3/rank/app"
+RANK_GAME_PATH = "/card/store/v3/rank/game"
 PAGE_SIZE = 20
 MAX_PAGES = 100
 
@@ -210,12 +212,24 @@ class OppoClient:
                 result.append(Category(category_id, name))
         if not result:
             raise RuntimeError("OPPO 未返回任何软件榜分类")
-        return result
+        return result + list(RANK_CATEGORIES)
 
-    def category_apps(self, category_id: int, start: int) -> bytes:
+    def category_apps(self, category, start: int) -> bytes:
+        if category.path:
+            page_id = "404" if category.path == RANK_GAME_PATH else "403"
+            return self.get(
+                category.path,
+                {
+                    "pageId": page_id,
+                    "start": str(start),
+                    "size": str(PAGE_SIZE),
+                    "showSerialNumber": "true",
+                    "installRemoval": "1",
+                },
+            )
         return self.get(
             CATEGORY_APPS_PATH,
-            {"cid": str(category_id), "start": str(start), "size": str(PAGE_SIZE)},
+            {"cid": str(category.id), "start": str(start), "size": str(PAGE_SIZE)},
         )
 
 
@@ -228,6 +242,13 @@ class OppoClient:
 class Category:
     id: int
     name: str
+    path: str = ""
+
+
+RANK_CATEGORIES = (
+    Category(0, "软件热门榜", RANK_APP_PATH),
+    Category(0, "游戏热门榜", RANK_GAME_PATH),
+)
 
 
 @dataclass
@@ -466,13 +487,15 @@ def crawl_oppo_category(client: OppoClient, root: str, category: Category, limit
     for _ in range(MAX_PAGES):
         if saved >= limit:
             break
-        data = client.category_apps(category.id, start)
+        data = client.category_apps(category, start)
         entries = parse_app_entries(data)
         if not entries:
             break
 
         fresh = []
         for entry in entries:
+            if category.path and entry.is_ad:
+                continue
             if entry.package in seen:
                 continue
             seen.add(entry.package)

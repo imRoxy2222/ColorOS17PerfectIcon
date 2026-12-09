@@ -123,20 +123,14 @@ function renderReviewCard(card, action) {
     <label class="field-label">素材目录</label>
     <input type="text" data-key="src" value="${esc(defaultSrc)}">
     <div class="form-actions">
-      <button class="btn primary" id="openReview">打开审核</button>
-      <a class="btn link" id="reviewLink" target="_blank" rel="noopener" hidden>新窗口打开</a>
+      <button class="btn primary" id="openReview">在新窗口打开审核</button>
     </div>
-    <iframe class="review-frame" id="reviewFrame" hidden></iframe>`;
+    <div class="help">审核页在浏览器新窗口打开，完成后回到面板继续其他操作。</div>`;
 
   const input = card.querySelector('[data-key="src"]');
-  const frame = card.querySelector("#reviewFrame");
-  const link = card.querySelector("#reviewLink");
   card.querySelector("#openReview").addEventListener("click", () => {
     const url = `/review?src=${encodeURIComponent(input.value.trim())}`;
-    frame.src = url;
-    frame.hidden = false;
-    link.href = url;
-    link.hidden = false;
+    window.open(url, "_blank", "noopener");
   });
 }
 
